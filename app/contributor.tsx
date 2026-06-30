@@ -1,7 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
 import { useRouter } from "expo-router";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, BackHandler, Image, Linking, Modal, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -15,6 +16,7 @@ import ScannerView from "../components/contributor/ScannerView";
 import ScanResultView from "../components/contributor/ScanResultView";
 import TrackingView from "../components/contributor/TrackingView";
 import EcoBot from "../components/EcoBot";
+import CoachMarkOverlay, { CoachMarkStep } from "../components/onboarding/CoachMarkOverlay";
 
 import { GameMechanics } from "../constants/GameMechanics";
 import { useAuth } from "../contexts/AuthContext";
@@ -23,6 +25,7 @@ import { useTheme } from "../contexts/ThemeContext";
 import { supabase } from "../lib/supabase";
 import { ChatMessage } from "../types";
 
+const CONTRIBUTOR_TOUR_STORAGE_KEY = "hasSeenContributorTour:v1";
 
 export default function ContributorPage() {
   const router = useRouter();
@@ -92,6 +95,62 @@ export default function ContributorPage() {
   const [loadingUpload, setLoadingUpload] = useState(false);
   const [isEcoBotOpen, setIsEcoBotOpen] = useState(false);
   const [isActive, setIsActive] = useState(false); // New: track if request is live
+  const [shouldShowContributorTour, setShouldShowContributorTour] = useState(false);
+  const [showContributorTour, setShowContributorTour] = useState(false);
+  const [contributorTourIndex, setContributorTourIndex] = useState(0);
+
+  const tourStartScanRef = useRef<any>(null);
+  const tourManualAddRef = useRef<any>(null);
+  const tourLocationRef = useRef<any>(null);
+  const tourCameraRef = useRef<any>(null);
+  const tourCartRef = useRef<any>(null);
+  const tourProfileRef = useRef<any>(null);
+  const tourEcoBotRef = useRef<any>(null);
+
+  const contributorTourSteps = useMemo<CoachMarkStep[]>(() => [
+    {
+      key: "start-scan",
+      title: t("contributorTour.startScan.title"),
+      description: isGuest ? t("contributorTour.startScan.guestDesc") : t("contributorTour.startScan.desc"),
+      targetRef: tourStartScanRef,
+    },
+    {
+      key: "manual-add",
+      title: t("contributorTour.manualAdd.title"),
+      description: t("contributorTour.manualAdd.desc"),
+      targetRef: tourManualAddRef,
+    },
+    {
+      key: "location",
+      title: t("contributorTour.location.title"),
+      description: t("contributorTour.location.desc"),
+      targetRef: tourLocationRef,
+    },
+    {
+      key: "camera",
+      title: t("contributorTour.camera.title"),
+      description: isGuest ? t("contributorTour.camera.guestDesc") : t("contributorTour.camera.desc"),
+      targetRef: tourCameraRef,
+    },
+    {
+      key: "cart",
+      title: t("contributorTour.cart.title"),
+      description: t("contributorTour.cart.desc"),
+      targetRef: tourCartRef,
+    },
+    {
+      key: "profile",
+      title: t("contributorTour.profile.title"),
+      description: t("contributorTour.profile.desc"),
+      targetRef: tourProfileRef,
+    },
+    {
+      key: "ecobot",
+      title: t("contributorTour.ecobot.title"),
+      description: t("contributorTour.ecobot.desc"),
+      targetRef: tourEcoBotRef,
+    },
+  ], [isGuest, t]);
 
   useEffect(() => {
     // Set device ID: use user.id for logged in users, or a temp guest ID
@@ -113,9 +172,71 @@ export default function ContributorPage() {
     })();
   }, [user, isGuest]);
 
+  useEffect(() => {
+    let cancelled = false;
+
+    AsyncStorage.getItem(CONTRIBUTOR_TOUR_STORAGE_KEY)
+      .then((value) => {
+        if (!cancelled) {
+          setShouldShowContributorTour(value !== "true");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setShouldShowContributorTour(true);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (
+      !shouldShowContributorTour ||
+      showContributorTour ||
+      currentScreen !== "home" ||
+      isScanning ||
+      isEcoBotOpen ||
+      isManualModalOpen ||
+      !!pendingTransaction
+    ) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setContributorTourIndex(0);
+      setShowContributorTour(true);
+    }, 800);
+
+    return () => clearTimeout(timer);
+  }, [currentScreen, isEcoBotOpen, isManualModalOpen, isScanning, pendingTransaction, shouldShowContributorTour, showContributorTour]);
+
+  const completeContributorTour = async () => {
+    setShowContributorTour(false);
+    setShouldShowContributorTour(false);
+    setContributorTourIndex(0);
+    await AsyncStorage.setItem(CONTRIBUTOR_TOUR_STORAGE_KEY, "true");
+  };
+
+  const replayContributorTour = async () => {
+    await AsyncStorage.removeItem(CONTRIBUTOR_TOUR_STORAGE_KEY);
+    setShowContributorTour(false);
+    setContributorTourIndex(0);
+    setShouldShowContributorTour(true);
+    setCurrentScreen('home');
+  };
+
   // Handle System Back Button
   useEffect(() => {
     const onBackPress = () => {
+      if (showContributorTour) {
+        setShowContributorTour(false);
+        setShouldShowContributorTour(false);
+        return true;
+      }
+
       // If modal/scanner is open, close it (handled by their own state usually, but screen Nav is top level)
       if (isScanning) {
         setIsScanning(false);
@@ -136,7 +257,7 @@ export default function ContributorPage() {
 
     const backHandler = BackHandler.addEventListener('hardwareBackPress', onBackPress);
     return () => backHandler.remove();
-  }, [currentScreen, isScanning, isEcoBotOpen]);
+  }, [currentScreen, isScanning, isEcoBotOpen, showContributorTour]);
 
   // Fetch User Stats
   useEffect(() => {
@@ -766,6 +887,7 @@ export default function ContributorPage() {
             {/* Center Camera Button */}
             <View style={styles.centerBtnContainer}>
               <TouchableOpacity
+                ref={tourCameraRef}
                 onPress={pickImage}
                 style={[styles.cameraButton, { backgroundColor: "#2D5A27", borderColor: theme.background }]} // Always Forest Green for brand identity
               >
@@ -774,7 +896,7 @@ export default function ContributorPage() {
             </View>
 
             {/* Right Items */}
-            <TouchableOpacity onPress={() => setCurrentScreen('cart')} style={styles.navItem}>
+            <TouchableOpacity ref={tourCartRef} onPress={() => setCurrentScreen('cart')} style={styles.navItem}>
               <View>
                 <Ionicons name={currentScreen === 'cart' ? "cart" : "cart-outline"} size={24} color={theme.textSecondary} />
                 {cart.length > 0 && <View style={styles.cartBadge} />}
@@ -782,7 +904,7 @@ export default function ContributorPage() {
               <Text style={[styles.navLabel, { color: theme.textSecondary }]}>{t('tabs.store')}</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity onPress={() => setCurrentScreen('profile')} style={styles.navItem}>
+            <TouchableOpacity ref={tourProfileRef} onPress={() => setCurrentScreen('profile')} style={styles.navItem}>
               <Ionicons name={currentScreen === 'profile' ? "person" : "person-outline"} size={24} color={theme.textSecondary} />
               <Text style={[styles.navLabel, { color: theme.textSecondary }]}>{t('tabs.account')}</Text>
             </TouchableOpacity>
@@ -861,6 +983,11 @@ export default function ContributorPage() {
           onStartScan={pickImage}
           onManualAdd={() => setManualModalOpen(true)}
           onProfilePress={() => setCurrentScreen('profile')}
+          tourTargetRefs={{
+            startScan: tourStartScanRef,
+            manualAdd: tourManualAddRef,
+            locationStatus: tourLocationRef,
+          }}
         />
       )}
 
@@ -926,6 +1053,7 @@ export default function ContributorPage() {
             setCurrentScreen('home');
             Alert.alert(t('common.tip'), t('messages.scrollTip'));
           }}
+          onReplayOnboarding={replayContributorTour}
         />
       )}
 
@@ -972,13 +1100,38 @@ export default function ContributorPage() {
 
       {/* Floating Eco-Bot Button */}
       {currentScreen === 'home' && (
-        <TouchableOpacity
-          style={[styles.ecoFab, { backgroundColor: theme.card, borderColor: theme.border }]}
-          onPress={() => setIsEcoBotOpen(true)}
+        <View
+          style={styles.ecoFabTarget}
         >
-          <Text style={{ fontSize: 28 }}>🤖</Text>
-        </TouchableOpacity>
+          <TouchableOpacity
+            ref={tourEcoBotRef}
+            style={[styles.ecoFab, { backgroundColor: theme.card, borderColor: theme.border }]}
+            onPress={() => setIsEcoBotOpen(true)}
+          >
+            <Text style={{ fontSize: 28 }}>🤖</Text>
+          </TouchableOpacity>
+        </View>
       )}
+
+      <CoachMarkOverlay
+        visible={showContributorTour}
+        steps={contributorTourSteps}
+        currentIndex={contributorTourIndex}
+        accentColor={theme.primary}
+        cardColor={theme.card}
+        textColor={theme.text}
+        textSecondaryColor={theme.textSecondary}
+        labels={{
+          back: t("contributorTour.actions.back"),
+          next: t("contributorTour.actions.next"),
+          skip: t("contributorTour.actions.skip"),
+          done: t("contributorTour.actions.done"),
+        }}
+        onBack={() => setContributorTourIndex((index) => Math.max(0, index - 1))}
+        onNext={() => setContributorTourIndex((index) => Math.min(contributorTourSteps.length - 1, index + 1))}
+        onSkip={completeContributorTour}
+        onDone={completeContributorTour}
+      />
 
       {isScanning && (
         <Modal visible={true} animationType="slide">
@@ -1017,7 +1170,8 @@ const styles = StyleSheet.create({
   primaryButtonText: { color: '#fff', fontSize: 16, fontWeight: '700' },
 
   // FAB
-  ecoFab: { position: 'absolute', bottom: 130, right: 24, width: 56, height: 56, borderRadius: 28, justifyContent: 'center', alignItems: 'center', shadowColor: "#000", shadowOpacity: 0.15, shadowRadius: 10, elevation: 6, borderWidth: 1 }
+  ecoFabTarget: { position: 'absolute', bottom: 130, right: 24, width: 56, height: 56 },
+  ecoFab: { width: 56, height: 56, borderRadius: 28, justifyContent: 'center', alignItems: 'center', shadowColor: "#000", shadowOpacity: 0.15, shadowRadius: 10, elevation: 6, borderWidth: 1 }
 });
 
 
