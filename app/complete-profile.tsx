@@ -166,7 +166,7 @@ export default function CompleteProfileScreen() {
                             />
                         </View>
 
-                        {showAdmin && (
+                        {showAdmin && __DEV__ && (
                             <TouchableOpacity
                                 style={{
                                     padding: 15,
@@ -191,7 +191,7 @@ export default function CompleteProfileScreen() {
                                     }
                                 }}
                             >
-                                <Text style={{ color: '#fff', fontWeight: 'bold' }}>⭐ Promote Current User to Admin</Text>
+                                <Text style={{ color: '#fff', fontWeight: 'bold' }}>Grant Admin Role</Text>
                             </TouchableOpacity>
                         )}
 

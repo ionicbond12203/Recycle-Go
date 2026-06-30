@@ -1,22 +1,20 @@
 import { FontAwesome, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, AppStateStatus, BackHandler, Dimensions, FlatList, Image, Linking, Modal, PanResponder, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, AppStateStatus, Dimensions, Image, Linking, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
-import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
-import MapViewDirections from 'react-native-maps-directions';
+import MapView from 'react-native-maps';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import * as Haptics from 'expo-haptics';
-import Animated, { 
+import {
   useSharedValue, 
-  useAnimatedStyle, 
   withRepeat, 
-  withTiming, 
-  interpolate 
+  withTiming
 } from 'react-native-reanimated';
 import { useLanguage } from '../../contexts/LanguageContext';
+import CollectorMapLayer from '../../components/collector/CollectorMapLayer';
+import CollectorRequestPopup from '../../components/collector/CollectorRequestPopup';
+import ContributorListModal from '../../components/collector/ContributorListModal';
 import InnovationVisualizerModal from '../../components/collector/InnovationVisualizerModal';
 import WeightVerificationModal from '../../components/collector/WeightVerificationModal';
 import ChatModal from '../../components/contributor/ChatModal';
@@ -25,10 +23,21 @@ import EcoBot from '../../components/EcoBot';
 import { GameMechanics } from '../../constants/GameMechanics';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
+import { useCollectorBackHandler } from '../../hooks/collector/useCollectorBackHandler';
+import { useCollectorChat } from '../../hooks/collector/useCollectorChat';
+import { useCollectorIdentity } from '../../hooks/collector/useCollectorIdentity';
+import { useCollectorJobs } from '../../hooks/collector/useCollectorJobs';
+import { useCollectorLocation } from '../../hooks/collector/useCollectorLocation';
+import { useCollectorNavigation } from '../../hooks/collector/useCollectorNavigation';
+import { useCollectorSafetyAdvisor } from '../../hooks/collector/useCollectorSafetyAdvisor';
+import { useCollectorStats } from '../../hooks/collector/useCollectorStats';
+import { useCollectorTransactions } from '../../hooks/collector/useCollectorTransactions';
+import { getIconForManeuver, stripHtml } from '../../hooks/collector/collectorNavigationHelpers';
 import { getHaversineDistance, Point, RouteMetrics, solveRealTSP } from '../../lib/algorithms';
 import { setBackgroundCollectorId, startBackgroundLocationTracking, stopBackgroundLocationTracking } from '../../lib/backgroundLocation';
 import { supabase } from '../../lib/supabase';
-import { ChatMessage, CollectorAppState, Job, MapType, Transaction } from '../../types';
+import { CollectorAppState, Job, MapType, Transaction } from '../../types';
+import type { Coordinate, NavigationMode, NextTurn } from '../../types/collector';
 
 
 // --- Configuration ---
@@ -46,7 +55,6 @@ const TURN_DISTANCE_DELTA_M = 15;
 // --- Navigation Config ---
 /** Configuration for the map camera when in driving mode (pitch, zoom, altitude). */
 const DRIVING_VIEW_CONFIG = GameMechanics.MAP.DRIVING_VIEW;
-type Coordinate = { latitude: number; longitude: number };
 
 // --- Styles ---
 
@@ -67,71 +75,6 @@ type Coordinate = { latitude: number; longitude: number };
  * - Uses Expo Location for high-accuracy tracking during active trips.
  */
 
-interface AnimatedMarkerProps {
-  job: Job;
-  isSelected: boolean;
-  isInQueue: boolean;
-  queueIndex: number;
-  markerDistanceText: string;
-  pulseValue: any;
-  colors: any;
-  onPress: (job: Job) => void;
-}
-
-const AnimatedMarker = React.memo(function AnimatedMarker({ job, isSelected, isInQueue, queueIndex, markerDistanceText, pulseValue, colors, onPress }: AnimatedMarkerProps) {
-  const animatedRingStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: interpolate(pulseValue.value, [0, 1], [1, 2.5]) }],
-    opacity: interpolate(pulseValue.value, [0, 0.5, 1], [0.6, 0.3, 0]),
-  }));
-
-  return (
-    <Marker 
-      coordinate={{ latitude: job.latitude, longitude: job.longitude }} 
-      onPress={() => onPress(job)}
-      {...{} as any}
-    >
-      <View style={{ alignItems: 'center', justifyContent: 'center' }}>
-        {!isInQueue && (
-          <Animated.View style={[
-            styles.pulseRing,
-            { borderColor: colors.primary },
-            animatedRingStyle
-          ]} />
-        )}
-
-        <View style={styles.distanceBadge}><Text style={styles.distanceText}>{markerDistanceText}</Text></View>
-        
-        <View style={[
-          styles.jobMarkerContainer,
-          (isSelected || isInQueue) && { transform: [{ scale: 1.15 }] }
-        ]}>
-          <View style={[
-            styles.jobMarkerPin, 
-            { backgroundColor: isInQueue ? '#4CAF50' : isSelected ? '#FF5722' : colors.primary },
-            (isSelected || isInQueue) && { borderWidth: 2, borderColor: '#FFF' }
-          ]}>
-            {isInQueue ? (
-              <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 12 }}>{queueIndex}</Text>
-            ) : (
-              <MaterialCommunityIcons name="recycle" size={18} color="#fff" />
-            )}
-          </View>
-          <View style={[
-            styles.pinPointer, 
-            { borderTopColor: isInQueue ? '#4CAF50' : isSelected ? '#FF5722' : colors.primary }
-          ]} />
-        </View>
-
-        {!isInQueue && !isSelected && (
-          <View style={styles.tapHint}>
-            <Text style={styles.tapHintText}>TAP</Text>
-          </View>
-        )}
-      </View>
-    </Marker>
-  );
-});
-
 export default function CollectorHomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -140,6 +83,7 @@ export default function CollectorHomeScreen() {
   const { colors, isDark } = useTheme();
   const { t } = useLanguage();
   const { user } = useAuth();
+  const { collectorId } = useCollectorIdentity(user);
 
   // --- Main Application State ---
   /**
@@ -181,75 +125,13 @@ export default function CollectorHomeScreen() {
   /** Calculated route metrics (distance/duration) from Directions API. */
   const [routeInfo, setRouteInfo] = useState<{ distance: number, duration: number } | null>(null);
   const [mapType, setMapType] = useState<MapType>('standard');
-  /** ID of the current logged-in collector (derived from Auth). */
-  const [collectorId, setCollectorId] = useState<string | null>(null);
 
   // --- Navigation & Routing Preferences ---
   /**
    * `internal`: Use in-app turn-by-turn overlay.
    * `external`: Launch Google Maps/Waze app.
    */
-  const [navigationMode, setNavigationMode] = useState<'internal' | 'external'>('internal');
-  /**
-   * `standard`: Fastest route.
-   * `green`: Eco-friendly route optimization (if implemented).
-   */
-  const [algorithmMode, setAlgorithmMode] = useState<'standard' | 'green'>('standard');
-  const [algoToggleWidth, setAlgoToggleWidth] = useState(0);
-  const [algoThumbX, setAlgoThumbX] = useState(0);
-  const algorithmModeRef = useRef<'standard' | 'green'>('standard');
-  const algoToggleWidthRef = useRef(0);
-  const algoDragStartRef = useRef(0);
-
-  const getAlgoThumbTravel = () => Math.max(0, (algoToggleWidthRef.current - 8) / 2);
-
-  const selectAlgorithmMode = (mode: 'standard' | 'green') => {
-    algorithmModeRef.current = mode;
-    setAlgorithmMode(mode);
-    setAlgoThumbX(mode === 'green' ? getAlgoThumbTravel() : 0);
-  };
-
-  const algorithmModeSwipeResponder = useRef(PanResponder.create({
-    onStartShouldSetPanResponder: () => false,
-    onMoveShouldSetPanResponder: (_, gestureState) =>
-      Math.abs(gestureState.dx) > 4 && Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
-    onPanResponderGrant: () => {
-      algoDragStartRef.current = algorithmModeRef.current === 'green' ? getAlgoThumbTravel() : 0;
-    },
-    onPanResponderMove: (_, gestureState) => {
-      const travel = getAlgoThumbTravel();
-      const nextX = Math.min(travel, Math.max(0, algoDragStartRef.current + gestureState.dx));
-      setAlgoThumbX(nextX);
-    },
-    onPanResponderRelease: (_, gestureState) => {
-      const travel = getAlgoThumbTravel();
-      const finalX = Math.min(travel, Math.max(0, algoDragStartRef.current + gestureState.dx));
-      selectAlgorithmMode(finalX > travel / 2 ? 'green' : 'standard');
-    },
-    onPanResponderTerminate: () => {
-      setAlgoThumbX(algorithmModeRef.current === 'green' ? getAlgoThumbTravel() : 0);
-    },
-  })).current;
-
-  // Helper to re-optimize whenever mode or queue changes
-  const reoptimizeRoute = async (mode: 'standard' | 'green') => {
-    if (activeQueue.length < 2) return;
-
-    const startPoint: Point = { id: 'start', latitude: region.latitude, longitude: region.longitude };
-    try {
-      const result = await solveRealTSP(startPoint, activeQueue, GOOGLE_MAPS_API_KEY, mode);
-      const optimizedJobs = result.path.slice(1).map((p: Point) =>
-        activeQueue.find((j: Job) => j.id === p.id)
-      ).filter(Boolean) as Job[];
-
-      setActiveQueue(optimizedJobs);
-      setRouteMetrics(result.metrics);
-      setActiveJob(optimizedJobs[0]);
-    } catch (err) {
-      console.error("Optimization failed:", err);
-    }
-  };
-
+  const [navigationMode, setNavigationMode] = useState<NavigationMode>('internal');
   // --- Real-time Navigation Logic ---
   /** Full list of maneuvers/steps for the current route leg. */
   const routeStepsRef = useRef<any[]>([]);
@@ -269,36 +151,81 @@ export default function CollectorHomeScreen() {
 
   // --- Driving UI State ---
   /** Stores the next navigation instruction to display to the driver. */
-  const [nextTurn, setNextTurn] = useState({
+  const [nextTurn, setNextTurn] = useState<NextTurn>({
     instruction: "Ready to start",
     subInstruction: "Head towards pickup",
     distance: "0 m",
-    icon: "navigation" as any
+    icon: "navigation"
   });
 
-  // --- Chat State ---
-  const [isChatOpen, setIsChatOpen] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-
-  // --- Transaction & Weight Verification State ---
-  const [isWeightModalOpen, setIsWeightModalOpen] = useState(false);
-  const [actualWeight, setActualWeight] = useState("");
-  /** True when waiting for contributor to confirm the weight on their device. */
-  const [waitingForConfirmation, setWaitingForConfirmation] = useState(false);
-  /** ID of the pending transaction, used to listen for confirmation updates. */
-  const [currentTransactionId, setCurrentTransactionId] = useState<string | null>(null);
   const [routeMetrics, setRouteMetrics] = useState<RouteMetrics | null>(null);
   const [showInnovationModal, setShowInnovationModal] = useState(false);
-  const [lastTransaction, setLastTransaction] = useState<Transaction | null>(null);
-  const [balance, setBalance] = useState(0);
-  const [totalWeight, setTotalWeight] = useState(0);
-  const hasPendingWeightConfirmation = waitingForConfirmation || !!currentTransactionId;
+  const {
+    algorithmMode,
+    algoToggleWidth,
+    algoThumbX,
+    algorithmModeRef,
+    algoToggleWidthRef,
+    algorithmModeSwipeResponder,
+    selectAlgorithmMode,
+    setAlgoToggleWidth,
+    setAlgoThumbX,
+    reoptimizeRoute,
+  } = useCollectorNavigation({
+    activeQueue,
+    region,
+    googleMapsApiKey: GOOGLE_MAPS_API_KEY,
+    setActiveQueue,
+    setRouteMetrics,
+    setActiveJob,
+  });
+  const { isChatOpen, setIsChatOpen, messages, handleSendMessage } = useCollectorChat(activeJob, collectorId);
+  const { balance, totalWeight } = useCollectorStats(collectorId);
+  const {
+    isWeightModalOpen,
+    setIsWeightModalOpen,
+    actualWeight,
+    setActualWeight,
+    waitingForConfirmation,
+    setWaitingForConfirmation,
+    setCurrentTransactionId,
+    lastTransaction,
+    setLastTransaction,
+    hasPendingWeightConfirmation,
+    cancelWeightConfirmation,
+  } = useCollectorTransactions({
+    onConfirmed: (transaction) => handleFinishJob(transaction),
+  });
 
   // --- AI Agent State ---
   const [isEcoBotOpen, setIsEcoBotOpen] = useState(false);
   const [initialEcoBotMsg, setInitialEcoBotMsg] = useState<string | undefined>(undefined);
   const [showSafetyTooltip, setShowSafetyTooltip] = useState(false);
   const [tooltipText, setTooltipText] = useState("");
+
+  useCollectorBackHandler({
+    appState,
+    activeQueueLength: activeQueue.length,
+    t,
+    setAppState,
+    setAvailableJobs,
+    setActiveJob,
+  });
+
+  useCollectorSafetyAdvisor({
+    activeJob,
+    appState,
+    setInitialEcoBotMsg,
+    setTooltipText,
+    setShowSafetyTooltip,
+  });
+  const { updateSupabaseLocation } = useCollectorLocation({ collectorId, appState });
+  const { resolveAddressForJob } = useCollectorJobs({
+    collectorId,
+    setActiveJob,
+    setAvailableJobs,
+    setAppState,
+  });
 
   // --- Animation Refs ---
   const pulseValue = useSharedValue(0);
@@ -375,87 +302,6 @@ export default function CollectorHomeScreen() {
       subscription.remove();
     };
   }, [appState, navigationMode, collectorId]);
-
-  // --- Safety Advisor ---
-  useEffect(() => {
-    if (activeJob && (appState === 'request_received' || appState === 'arrived')) {
-      const hazardousFound: string[] = [];
-      const adviceGiven: string[] = [];
-      
-      activeJob.wasteType.forEach(type => {
-        const lowerType = type.toLowerCase();
-        for (const [key, advice] of Object.entries((GameMechanics as any).SAFETY_ADVICE || {})) {
-          if (lowerType.includes(key) && !adviceGiven.includes(advice as string)) {
-            hazardousFound.push(type);
-            adviceGiven.push(advice as string);
-          }
-        }
-      });
-      
-      if (hazardousFound.length > 0) {
-        const briefMsg = `⚠️ Safety: ${hazardousFound[0]}${hazardousFound.length > 1 ? '...' : ''}`;
-        const fullMsg = `⚠️ Safety Alert! This pickup contains ${hazardousFound.join(', ')}.\n\nAdvice: ${adviceGiven.join('\n')}`;
-        
-        setInitialEcoBotMsg(fullMsg);
-        setTooltipText(briefMsg);
-        setShowSafetyTooltip(true);
-        
-        // Auto-hide tooltip after 6 seconds
-        setTimeout(() => setShowSafetyTooltip(false), 6000);
-      }
-    }
-  }, [activeJob, appState]);
-
-  // --- Collector Stats Tracker ---
-  useEffect(() => {
-    if (!collectorId) return;
-
-    const fetchStats = async () => {
-      const { data } = await supabase.from('collectors').select('wallet_balance, total_weight').eq('id', collectorId).single();
-      if (data) {
-        setBalance(Number(data.wallet_balance || 0));
-        setTotalWeight(Number(data.total_weight || 0));
-      }
-    };
-
-    fetchStats();
-
-    const statsChannel = supabase.channel(`collector-stats-${collectorId}`)
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'collectors', filter: `id=eq.${collectorId}` }, (payload) => {
-        if (payload.new.wallet_balance !== undefined) setBalance(Number(payload.new.wallet_balance));
-        if (payload.new.total_weight !== undefined) setTotalWeight(Number(payload.new.total_weight));
-      })
-      .subscribe();
-
-    return () => { supabase.removeChannel(statsChannel); };
-  }, [collectorId]);
-
-  useEffect(() => {
-    const initializeCollectorId = async () => {
-      if (user) {
-        console.log("Logged-in user detected:", user.id);
-        setCollectorId(user.id);
-      } else {
-        try {
-          const storedId = await AsyncStorage.getItem('guest_collector_id');
-          console.log("Checking storage for guest ID:", storedId);
-          if (storedId) {
-            setCollectorId(storedId);
-          } else {
-            const newId = `guest_${Math.random().toString(36).substring(2, 11)}`;
-            console.log("Generating new guest ID:", newId);
-            await AsyncStorage.setItem('guest_collector_id', newId);
-            setCollectorId(newId);
-          }
-        } catch (e) {
-          console.error("AsyncStorage error:", e);
-          setCollectorId(`temp_${Math.random().toString(36).substring(2, 8)}`);
-        }
-      }
-    };
-    initializeCollectorId();
-  }, [user]);
-
 
   /**
    * Effect: Location Permission & Initial Position
@@ -547,179 +393,7 @@ export default function CollectorHomeScreen() {
     };
   }, [appState, navigationMode, collectorId]);
 
-  /**
-   * Effect: Idle Location Sync
-   * 
-   * When the collector is in 'idle' state, sync location every 30 seconds
-   * to ensure they are visible to contributors even before they start searching.
-   */
-  useEffect(() => {
-    let interval: any;
-
-    if (appState === 'idle' && collectorId) {
-      console.log('Starting idle location sync timer');
-      interval = setInterval(async () => {
-        try {
-          const location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-          const { latitude, longitude } = location.coords;
-          console.log('Idle sync - Current location:', latitude, longitude);
-          await updateSupabaseLocation(latitude, longitude);
-        } catch (e) {
-          console.log('Idle sync failed:', e);
-        }
-      }, 30000); // 30 seconds
-    }
-
-    return () => {
-      if (interval) {
-        console.log('Stopping idle location sync timer');
-        clearInterval(interval);
-      }
-    };
-  }, [appState, collectorId]);
-
-  // --- Chat Subscription ---
-  /**
-   * Effect: Real-time Chat Listener
-   * 
-   * Subscribes to new messages when a specific job is active.
-   * - Fetches historical messages between collector and contributor.
-   * - Listens for new INSERT events in the `messages` table.
-   * 
-   * Edge Case: Filters messages to ensure they belong to the current active job context,
-   * preventing cross-talk if multiple jobs are active in background (theoretical).
-   */
-  useEffect(() => {
-    const backAction = () => {
-      // Logic-based back navigation through application states
-      if (appState === 'searching' || appState === 'request_received') {
-        setAppState('idle');
-        setAvailableJobs([]);
-        setActiveJob(null);
-        return true; // Don't exit, just go back to idle
-      }
-
-      if (appState === 'navigating') {
-        setAppState('request_received');
-        return true; // Go back to the request popup or searching state
-      }
-
-      // If driving or arrived, we still alert before "backing out" of an active mission
-      if (appState === 'driving' || appState === 'arrived') {
-        Alert.alert(
-          t('common.wait') || "Active Mission",
-          "Please finish or cancel your current job before going back.",
-          [{ text: "OK", onPress: () => null }]
-        );
-        return true;
-      }
-
-      return false; // In 'idle' state, allow default back behavior (exit)
-    };
-
-    const backHandler = BackHandler.addEventListener(
-      "hardwareBackPress",
-      backAction
-    );
-
-    return () => backHandler.remove();
-  }, [appState, activeQueue.length]);
-
-  useEffect(() => {
-    if (!activeJob || !collectorId) return;
-
-    console.log("Subscribing to chat. Job ID:", activeJob.id, "Collector ID:", collectorId);
-
-    // Load history
-    const fetchHistory = async () => {
-      const { data, error } = await supabase
-        .from('messages')
-        .select('*')
-        .or(`and(sender_id.eq.${collectorId},receiver_id.eq.${activeJob.id}),and(sender_id.eq.${activeJob.id},receiver_id.eq.${collectorId})`)
-        .order('created_at', { ascending: true });
-
-      if (error) console.log("Error fetching chat history:", error);
-      if (data) setMessages(data);
-    };
-    fetchHistory();
-
-    // Subscribe to new
-    const channel = supabase
-      .channel(`chat-home-${collectorId}`)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (payload: any) => {
-        const newMsg = payload.new as ChatMessage;
-        console.log("New message received:", newMsg);
-
-        const isRelevant =
-          (newMsg.sender_id === activeJob.id && newMsg.receiver_id === collectorId) ||
-          (newMsg.sender_id === collectorId && newMsg.receiver_id === activeJob.id);
-
-        if (isRelevant) {
-          setMessages((prev: ChatMessage[]) => {
-            // Deduplication check
-            if (prev.some((m: ChatMessage) => m.id === newMsg.id)) return prev;
-            return [...prev, newMsg];
-          });
-        }
-      })
-      .subscribe((status: string) => {
-        console.log("Chat subscription status:", status);
-      });
-
-    return () => { supabase.removeChannel(channel); };
-  }, [activeJob, collectorId]);
-
-  // --- Transaction Listener ---
-  /**
-   * Effect: Transaction Confirmation Listener
-   * 
-   * Listens for updates to a generic Pending Transaction.
-   * If the status changes to 'confirmed' (by Contributors app), it:
-   * 1. Closes the modal.
-   * 2. Alerts success.
-   * 3. Triggers `handleFinishJob` to complete the workflow.
-   */
-  useEffect(() => {
-    if (!currentTransactionId) return;
-    const channel = supabase.channel(`transaction-${currentTransactionId}`)
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'transactions', filter: `id=eq.${currentTransactionId}` }, (payload: any) => {
-        if (payload.new.status === 'confirmed') {
-          setWaitingForConfirmation(false);
-          setIsWeightModalOpen(false);
-          setCurrentTransactionId(null);
-          setActualWeight("");
-
-          Alert.alert("Success!", "Contributor confirmed.");
-
-          handleFinishJob(payload.new as Transaction); // Auto trigger finish
-        } else if (payload.new.status === 'rejected') {
-          // Contributor disputed the weight — let collector re-enter
-          setWaitingForConfirmation(false);
-          setCurrentTransactionId(null);
-          // Keep modal open so collector can re-submit a corrected weight
-          Alert.alert(
-            "Weight Disputed",
-            "The contributor rejected the weight. Please re-weigh and resubmit."
-          );
-        }
-      })
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
-  }, [currentTransactionId]);
-
   // --- Helpers ---
-
-  const stripHtml = (html: string) => html.replace(/<[^>]*>?/gm, '');
-
-  const getIconForManeuver = (maneuver: string | undefined) => {
-    if (!maneuver) return "arrow-up";
-    if (maneuver.includes("left")) return "arrow-left-top";
-    if (maneuver.includes("right")) return "arrow-right-top";
-    if (maneuver.includes("uturn")) return "u-turn-left";
-    if (maneuver.includes("roundabout")) return "rotate-right";
-    if (maneuver.includes("merge")) return "call-merge";
-    return "arrow-up";
-  };
 
   const smoothHeading = (nextHeading: number | null | undefined) => {
     const normalized = typeof nextHeading === 'number' && nextHeading >= 0 ? nextHeading : smoothedHeadingRef.current;
@@ -855,17 +529,6 @@ export default function CollectorHomeScreen() {
     setLocationSubscription(sub);
   };
 
-  const updateSupabaseLocation = async (lat: number, lng: number) => {
-    if (!collectorId) return;
-    const { error } = await supabase.from('collectors').upsert({
-      id: collectorId,
-      latitude: lat,
-      longitude: lng,
-      updated_at: new Date().toISOString()
-    });
-    if (error) console.log("Supabase Update Error:", error.message);
-  };
-
   /**
    * Checks if the user has reached the next step in the route.
    * 
@@ -919,16 +582,6 @@ export default function CollectorHomeScreen() {
         setNextTurn((prev: typeof nextTurn) => ({ ...prev, distance: `${Math.round(distToTurn)} m` }));
       }
     }
-  };
-
-  // --- Chat Handlers ---
-  const handleSendMessage = async (text: string) => {
-    if (!text.trim() || !activeJob || !collectorId) return;
-    await supabase.from('messages').insert({
-      sender_id: collectorId,
-      receiver_id: activeJob.id,
-      content: text.trim()
-    });
   };
 
   // --- Handlers ---
@@ -1085,68 +738,6 @@ export default function CollectorHomeScreen() {
       setAppState('idle');
     }
   };
-
-  const resolveAddressForJob = async (job: Job) => {
-    try {
-      const reverseGeocode = await Location.reverseGeocodeAsync({ latitude: job.latitude, longitude: job.longitude });
-      if (reverseGeocode.length > 0) {
-        const item = reverseGeocode[0];
-        const address = `${item.street || ''} ${item.name || ''}, ${item.city || ''}`.replace(/^ , /, '').replace(/, $/, '').trim();
-        setAvailableJobs((prev: Job[]) => prev.map((j: Job) => j.id === job.id ? { ...j, address: address || "Unknown Location" } : j));
-        setActiveJob((prev: Job | null) => (prev && prev.id === job.id) ? { ...prev, address: address || "Unknown Location" } : prev);
-      }
-    } catch (e) { console.log(e); }
-  };
-
-  useEffect(() => {
-    if (!collectorId) return;
-
-    const recoverSession = async () => {
-      console.log("Recovery: Checking for active assigned pickups for:", collectorId);
-      const { data: activePickups, error } = await supabase
-        .from('contributors')
-        .select('*')
-        .eq('status', 'assigned')
-        .eq('collector_id', collectorId)
-        .limit(1);
-
-      if (error) {
-        console.log("Recovery check failed:", error.message);
-        return;
-      }
-
-      if (activePickups && activePickups.length > 0) {
-        const c = activePickups[0];
-        console.log("Recovery: Found active pickup:", c.id);
-
-        // Fetch profile details if possible
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('contact_number, full_name, avatar_url')
-          .eq('id', c.id)
-          .single();
-
-        const recoveredJob: Job = {
-          id: c.id,
-          latitude: c.latitude,
-          longitude: c.longitude,
-          address: "Pickup Location",
-          wasteType: ['Plastic', 'Paper'],
-          status: 'assigned', // Critical: reflect the actual assigned status
-          distanceLabel: "Continuing...",
-          rawDistance: 0,
-          phoneNumber: profile?.contact_number || '',
-          contributorName: profile?.full_name || 'Contributor',
-          contributorAvatar: profile?.avatar_url || ''
-        };
-
-        setActiveJob(recoveredJob);
-        setAppState('navigating');
-        resolveAddressForJob(recoveredJob);
-      }
-    };
-    recoverSession();
-  }, [collectorId]);
 
   const handleMarkerPress = (job: Job) => {
     setActiveJob(job);
@@ -1459,100 +1050,6 @@ export default function CollectorHomeScreen() {
    * Shows address, distance, and 'Accept'/'Decline' buttons.
    * Also allows toggling the Algorithm Mode (Standard vs Green).
    */
-  const renderRequestPopup = () => (
-    <View style={[
-      styles.requestCard,
-      {
-        bottom: 120 + insets.bottom,
-        backgroundColor: isDark ? 'rgba(30, 32, 30, 0.98)' : 'rgba(255, 255, 255, 0.98)',
-        borderColor: colors.border
-      }
-    ]}>
-      <View style={styles.requestHeader}>
-        <TouchableOpacity onPress={() => setShowDetailModal(true)}>
-          <Image
-            source={{ uri: activeJob?.contributorAvatar || "https://i.pravatar.cc/150?u=default" }}
-            style={[styles.requestAvatar, { borderColor: isDark ? '#10B981' : '#F1F5F9' }]}
-          />
-        </TouchableOpacity>
-        <View style={{ flex: 1, marginLeft: 16 }}>
-          <Text style={[styles.requestAddress, { color: colors.text }]} numberOfLines={1}>{activeJob?.address || "Unknown Location"}</Text>
-          <Text style={[styles.requestDistance, { color: colors.textSecondary }]}>
-            {routeInfo ? `${(routeInfo.distance).toFixed(2)} km • ${(routeInfo.duration).toFixed(0)} min` : `${activeJob?.distanceLabel}`}
-          </Text>
-        </View>
-        <View style={[styles.queueBadge, { backgroundColor: isDark ? 'rgba(16,185,129,0.2)' : '#F0FDF4' }]}>
-          <Text style={[styles.queueText, { color: colors.primary }]}>{activeQueue.length + 1}th Stop</Text>
-        </View>
-      </View>
-
-      <View
-        style={[styles.algoTogglePill, { backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#F8FAFC' }]}
-        onLayout={(event) => {
-          const nextWidth = event.nativeEvent.layout.width;
-          if (nextWidth === algoToggleWidthRef.current) return;
-          algoToggleWidthRef.current = nextWidth;
-          setAlgoToggleWidth(nextWidth);
-          setAlgoThumbX(algorithmModeRef.current === 'green' ? Math.max(0, (nextWidth - 8) / 2) : 0);
-        }}
-        {...algorithmModeSwipeResponder.panHandlers}
-      >
-        <View
-          pointerEvents="none"
-          style={[
-            styles.algoSelectionThumb,
-            {
-              width: Math.max(0, (algoToggleWidth - 8) / 2),
-              backgroundColor: isDark ? '#333' : '#FFF',
-              transform: [{ translateX: algoThumbX }],
-            }
-          ]}
-        />
-        <TouchableOpacity
-          style={styles.algoOption}
-          onPress={() => selectAlgorithmMode('standard')}
-        >
-          <Text style={[styles.algoText, { color: algorithmMode === 'standard' ? colors.primary : colors.textSecondary }]}>Standard</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.algoOption}
-          onPress={() => selectAlgorithmMode('green')}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            <MaterialCommunityIcons name="leaf" size={16} color={algorithmMode === 'green' ? colors.primary : colors.textSecondary} />
-            <Text style={[styles.algoText, { color: algorithmMode === 'green' ? colors.primary : colors.textSecondary }]}>Green (Eco)</Text>
-          </View>
-        </TouchableOpacity>
-      </View>
-
-      <View style={styles.requestButtons}>
-        <TouchableOpacity
-          style={[styles.acceptButton, { backgroundColor: isDark ? 'rgba(16,185,129,0.15)' : '#DEF7EC', borderWidth: 1, borderColor: colors.primary }]}
-          onPress={handleAddToQueue}
-        >
-          <Text style={[styles.buttonText, { color: isDark ? colors.primary : '#065F46' }]}>+ Queue Post</Text>
-        </TouchableOpacity>
-
-        {activeQueue.length > 0 ? (
-          <TouchableOpacity style={[styles.acceptButton, { backgroundColor: colors.primary }]} onPress={handleStartRoute}>
-            <Text style={styles.buttonText}>Navigate All ({activeQueue.length + 1})</Text>
-          </TouchableOpacity>
-        ) : (
-          <TouchableOpacity style={[styles.acceptButton, { backgroundColor: colors.primary }]} onPress={() => handleAcceptJob(activeJob!)}>
-            <Text style={styles.buttonText}>{t('actions.accept')}</Text>
-          </TouchableOpacity>
-        )}
-      </View>
-      <TouchableOpacity onPress={handleDeclineJob} style={{ alignSelf: 'center', marginTop: 15 }}>
-        <Text style={{ color: colors.error, fontWeight: '700', fontSize: 13 }}>{t('common.cancel').toUpperCase()}</Text>
-      </TouchableOpacity>
-    </View>
-  );
-
-  /**
-   * Renders the bottom panel during Navigation (non-driving view).
-   * Displays job details, buttons to Call/Chat, and 'Start Ride' button.
-   */
   const renderNavigationPanel = () => (
     <View style={[styles.navPanel, { paddingBottom: insets.bottom + 10, backgroundColor: isDark ? 'rgba(30,30,30,0.95)' : '#FFF' }]}>
       <View style={styles.dragHandle} />
@@ -1819,142 +1316,31 @@ export default function CollectorHomeScreen() {
     </Modal>
   );
 
-  /**
-   * Renders the contributor selection modal.
-   * Shows a list of all found contributors sorted by distance.
-   * Tapping a row selects that contributor and proceeds with the normal flow.
-   */
-  const renderContributorListModal = () => (
-    <Modal
-      visible={showContributorListModal}
-      animationType="slide"
-      transparent={true}
-      onRequestClose={() => setShowContributorListModal(false)}
-    >
-      <View style={styles.contributorModalOverlay}>
-        <View style={[styles.contributorModalContent, { backgroundColor: isDark ? '#1E1E1E' : '#FFF' }]}>
-          <View style={styles.contributorModalHeader}>
-            <Text style={[styles.contributorModalTitle, { color: colors.text }]}>Available Contributors</Text>
-            <Text style={[styles.contributorModalSubtitle, { color: colors.textSecondary }]}>
-              {availableJobs.length} contributor{availableJobs.length !== 1 ? 's' : ''} found nearby
-            </Text>
-          </View>
-
-          <TouchableOpacity
-            style={styles.contributorModalClose}
-            onPress={() => {
-              setShowContributorListModal(false);
-              setAppState('idle');
-              setAvailableJobs([]);
-            }}
-          >
-            <Ionicons name="close" size={24} color={colors.textSecondary} />
-          </TouchableOpacity>
-
-          <FlatList
-            data={availableJobs}
-            keyExtractor={(item) => item.id}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.contributorListContent}
-            renderItem={({ item, index }) => (
-              <TouchableOpacity
-                style={[styles.contributorItem, { backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#F8FAFC', borderColor: colors.border }]}
-                onPress={() => handleSelectContributor(item)}
-                activeOpacity={0.7}
-              >
-                <View style={styles.contributorItemLeft}>
-                  <Image
-                    source={{ uri: item.contributorAvatar || "https://i.pravatar.cc/150?u=default" }}
-                    style={styles.contributorAvatar}
-                  />
-                  <View style={styles.contributorInfo}>
-                    <Text style={[styles.contributorName, { color: colors.text }]} numberOfLines={1}>
-                      {item.contributorName}
-                    </Text>
-                    <Text style={[styles.contributorAddress, { color: colors.textSecondary }]} numberOfLines={1}>
-                      {item.address}
-                    </Text>
-                    <View style={styles.contributorTags}>
-                      <View style={[styles.distanceTag, { backgroundColor: isDark ? 'rgba(16,185,129,0.2)' : '#DCFCE7' }]}>
-                        <MaterialCommunityIcons name="map-marker" size={12} color={colors.primary} />
-                        <Text style={[styles.distanceTagText, { color: colors.primary }]}>{item.distanceLabel}</Text>
-                      </View>
-                    </View>
-                  </View>
-                </View>
-                <View style={styles.contributorItemRight}>
-                  <Text style={[styles.contributorIndex, { color: colors.textSecondary }]}>#{index + 1}</Text>
-                  <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
-                </View>
-              </TouchableOpacity>
-            )}
-          />
-        </View>
-      </View>
-    </Modal>
-  );
-
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top']}>
-      <MapView
-        key={activeJob ? 'map-with-route' : 'map'}
-        {...{ref: mapRef} as any}
-        style={styles.map}
-
+      <CollectorMapLayer
+        mapRef={mapRef}
+        collectorMarkerRef={collectorMarkerRef}
+        styles={styles}
+        colors={colors}
+        height={height}
         mapType={mapType}
-        provider={PROVIDER_GOOGLE}
-        initialRegion={region}
-        showsUserLocation={permission}
-        showsCompass={false}
-        showsMyLocationButton={false}
-        mapPadding={{ top: appState === 'driving' && navigationMode === 'internal' ? height * 0.25 : 0, bottom: 0, left: 0, right: 0 }}
-      >
-        <Marker ref={collectorMarkerRef} coordinate={driverLocation} title="You">
-          <View style={styles.truckIconContainer}><MaterialCommunityIcons name="truck" size={24} color="#fff" /></View>
-        </Marker>
-        {appState === 'request_received' && availableJobs.map((job: Job) => (
-          <AnimatedMarker
-            key={job.id}
-            job={job}
-            isSelected={activeJob?.id === job.id}
-            isInQueue={!!activeQueue.find((q: Job) => q.id === job.id)}
-            queueIndex={activeQueue.findIndex((q: Job) => q.id === job.id) + 1}
-            markerDistanceText={(activeJob?.id === job.id && routeInfo) ? `${(routeInfo.distance).toFixed(1)} km` : job.distanceLabel}
-            pulseValue={pulseValue}
-            colors={colors}
-            onPress={(j) => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              handleMarkerPress(j);
-            }}
-          />
-        ))}
-        {(appState === 'navigating' || appState === 'driving' || appState === 'arrived') && activeJob && (
-          <Marker coordinate={{ latitude: activeJob.latitude, longitude: activeJob.longitude }} title="Pickup">
-            <View style={styles.jobMarker}><MaterialCommunityIcons name="recycle" size={20} color="#fff" /></View>
-          </Marker>
-        )}
-        {(appState === 'request_received' || appState === 'navigating' || appState === 'driving') && activeJob && (
-          <MapViewDirections
-            key={activeJob.id || 'route'}
-            origin={routeOrigin}
-            destination={
-              activeQueue.length > 1
-                ? { latitude: activeQueue[activeQueue.length - 1].latitude, longitude: activeQueue[activeQueue.length - 1].longitude }
-                : { latitude: activeJob.latitude, longitude: activeJob.longitude }
-            }
-            waypoints={
-              activeQueue.length > 1
-                ? activeQueue.slice(0, -1).map((j: Job) => ({ latitude: j.latitude, longitude: j.longitude }))
-                : undefined
-            }
-            apikey={GOOGLE_MAPS_API_KEY || ""}
-            strokeWidth={appState === 'driving' && navigationMode === 'internal' ? 8 : 5}
-            strokeColor={algorithmMode === 'green' ? '#38761D' : colors.mapRoute}
-            mode="DRIVING"
-            onReady={(result) => { setRouteInfo({ distance: result.distance, duration: result.duration }); }}
-          />
-        )}
-      </MapView>
+        region={region}
+        permission={permission}
+        driverLocation={driverLocation}
+        routeOrigin={routeOrigin}
+        appState={appState}
+        navigationMode={navigationMode}
+        activeJob={activeJob}
+        availableJobs={availableJobs}
+        activeQueue={activeQueue}
+        routeInfo={routeInfo}
+        algorithmMode={algorithmMode}
+        pulseValue={pulseValue}
+        googleMapsApiKey={GOOGLE_MAPS_API_KEY}
+        onMarkerPress={handleMarkerPress}
+        onRouteReady={setRouteInfo}
+      />
 
       <ChatModal
         visible={isChatOpen}
@@ -1973,12 +1359,7 @@ export default function CollectorHomeScreen() {
         actualWeight={actualWeight}
         onWeightChange={setActualWeight}
         onSubmit={submitWeight}
-        onCancel={() => {
-          setWaitingForConfirmation(false);
-          setCurrentTransactionId(null);
-          setIsWeightModalOpen(false);
-          setActualWeight("");
-        }}
+        onCancel={cancelWeightConfirmation}
         waitingForConfirmation={waitingForConfirmation}
       />
 
@@ -2000,7 +1381,19 @@ export default function CollectorHomeScreen() {
         routeMetrics={routeMetrics}
       />
 
-      {showContributorListModal && renderContributorListModal()}
+      <ContributorListModal
+        visible={showContributorListModal}
+        styles={styles}
+        colors={colors}
+        isDark={isDark}
+        availableJobs={availableJobs}
+        onClose={() => {
+          setShowContributorListModal(false);
+          setAppState('idle');
+          setAvailableJobs([]);
+        }}
+        onSelectContributor={handleSelectContributor}
+      />
 
       {/* Top Right Utility Buttons */}
       <View style={[styles.topRightButtons, { top: 60 + insets.top }]}>
@@ -2063,7 +1456,32 @@ export default function CollectorHomeScreen() {
         </View>
       )}
       {appState === 'searching' && renderSearchingPanel()}
-      {appState === 'request_received' && activeJob && renderRequestPopup()}
+      {appState === 'request_received' && activeJob && (
+        <CollectorRequestPopup
+          styles={styles}
+          colors={colors}
+          isDark={isDark}
+          bottom={120 + insets.bottom}
+          activeJob={activeJob}
+          activeQueue={activeQueue}
+          routeInfo={routeInfo}
+          algorithmMode={algorithmMode}
+          algoToggleWidth={algoToggleWidth}
+          algoThumbX={algoThumbX}
+          algorithmModeRef={algorithmModeRef}
+          algoToggleWidthRef={algoToggleWidthRef}
+          algorithmModeSwipeResponder={algorithmModeSwipeResponder}
+          t={t}
+          setAlgoToggleWidth={setAlgoToggleWidth}
+          setAlgoThumbX={setAlgoThumbX}
+          selectAlgorithmMode={selectAlgorithmMode}
+          onShowDetail={() => setShowDetailModal(true)}
+          onAddToQueue={handleAddToQueue}
+          onStartRoute={handleStartRoute}
+          onAcceptJob={handleAcceptJob}
+          onDeclineJob={handleDeclineJob}
+        />
+      )}
       {appState === 'navigating' && renderNavigationPanel()}
       {appState === 'driving' && navigationMode === 'external' && renderTripInProgressPanel()}
       {appState === 'driving' && navigationMode === 'internal' && renderInternalDrivingOverlay()}

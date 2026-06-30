@@ -1,11 +1,25 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Linking, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useAudioRecorder, requestRecordingPermissionsAsync, setAudioModeAsync } from 'expo-audio';
+import * as FileSystem from 'expo-file-system/legacy';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+    ActivityIndicator,
+    FlatList,
+    KeyboardAvoidingView,
+    Linking,
+    Modal,
+    Platform,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../contexts/ThemeContext';
-import { askGeminiStream, askEcoAgent, processVoiceCommand } from '../lib/gemini';
-import { useAudioRecorder, setAudioModeAsync, requestRecordingPermissionsAsync, RecordingPresets } from 'expo-audio';
-import * as FileSystem from 'expo-file-system/legacy';
+import { askEcoAgent, processVoiceCommand } from '../lib/gemini';
 
 interface Message {
     id: string;
@@ -27,62 +41,136 @@ interface EcoBotProps {
     initialMessage?: string;
 }
 
+interface QuickAction {
+    label: string;
+    prompt: string;
+    icon: keyof typeof Ionicons.glyphMap;
+    localAction?: 'scan' | 'cart' | 'track' | 'fastRoute' | 'greenRoute' | 'arrived';
+}
+
+const CHAT_HISTORY_LIMIT = 30;
+
+const CONTRIBUTOR_SUGGESTIONS = [
+    'Can I recycle pizza boxes?',
+    'Open my scanner',
+    'How to earn more points?',
+    'Track my collector',
+    'Is electronic waste accepted?',
+    'How should I clean containers?'
+];
+
+const COLLECTOR_SUGGESTIONS = [
+    'Optimize my route',
+    'Use green route',
+    'I have arrived',
+    'Show my earnings',
+    'What should I check before collection?',
+    'How do I verify weight?'
+];
+
+const getStorageKey = (isCollector: boolean) => `ecobot-chat-${isCollector ? 'collector' : 'contributor'}`;
+
+const getWelcomeMessage = (isCollector: boolean) => (
+    isCollector
+        ? "Hi, I'm your Recycle Go assistant. I can help with route mode, arrival steps, weight verification, and collection questions."
+        : "Hi, I'm your Recycle Go assistant. Ask me what is recyclable, how to prepare items, or tell me to open the scanner."
+);
+
+const sanitizeAgentReply = (reply: string) => (
+    reply
+        .replace('[CONTACT_ACTION]', '')
+        .replace('[ACTION_SCAN]', '')
+        .replace('[ACTION_OPEN_CART]', '')
+        .replace('[ACTION_VIEW_PROFILE]', '')
+        .replace('[ACTION_TRACK_DRIVER]', '')
+        .replace('[ACTION_REOPTIMIZE_FAST]', '')
+        .replace('[ACTION_REOPTIMIZE_GREEN]', '')
+        .replace('[ACTION_ARRIVED]', '')
+        .replace('[ACTION_EARNINGS]', '')
+        .trim()
+);
+
+const isAiServiceLimitReply = (reply: string) => (
+    /api encountered an error|high demand|quota|rate limit|all my brain cores|rate_limit/i.test(reply)
+);
+
 const styles = StyleSheet.create({
     container: { flex: 1 },
-    header: { flexDirection: 'row', alignItems: 'center', padding: 20, borderBottomWidth: 1 },
-    botIcon: { width: 40, height: 40, borderRadius: 20, justifyContent: 'center', alignItems: 'center', marginRight: 15 },
-    title: { fontSize: 18, fontWeight: 'bold' },
-    subtitle: { fontSize: 12 },
-    listContent: { padding: 15, paddingBottom: 20 },
+    header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1 },
+    botIcon: { width: 46, height: 46, borderRadius: 23, justifyContent: 'center', alignItems: 'center', marginRight: 14 },
+    titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+    title: { fontSize: 19, fontWeight: '800' },
+    roleBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+    roleBadgeText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
+    subtitle: { fontSize: 12, marginTop: 2 },
+    headerActions: { flexDirection: 'row', gap: 6 },
+    headerButton: { width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center' },
+    listContent: { padding: 16, paddingBottom: 20 },
     bubbleWrapper: { marginBottom: 12 },
-    bubble: { maxWidth: '80%', padding: 12, borderRadius: 16 },
+    bubble: { maxWidth: '84%', paddingHorizontal: 14, paddingVertical: 12, borderRadius: 18 },
     userBubble: { alignSelf: 'flex-end', borderBottomRightRadius: 4 },
-    botBubble: { alignSelf: 'flex-start', borderBottomLeftRadius: 4, shadowColor: "#000", shadowOpacity: 0.05, shadowRadius: 2, elevation: 1 },
+    botBubble: { alignSelf: 'flex-start', borderBottomLeftRadius: 4, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 8, elevation: 2 },
     msgText: { fontSize: 15, lineHeight: 22 },
-    userText: {},
-    botText: {},
+    typingRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 72 },
+    typingText: { fontSize: 13, fontWeight: '600' },
     actionContainer: { flexDirection: 'row', marginTop: 8, gap: 8, flexWrap: 'wrap' },
     actionBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, borderWidth: 1 },
     actionText: { fontSize: 13, fontWeight: '600' },
-    inputContainer: { flexDirection: 'row', padding: 10, borderTopWidth: 1, alignItems: 'center' },
-    input: { flex: 1, borderRadius: 25, paddingHorizontal: 20, paddingVertical: 12, marginRight: 10, fontSize: 16 },
-    sendBtn: { width: 45, height: 45, borderRadius: 25, justifyContent: 'center', alignItems: 'center' },
+    quickPanel: { marginHorizontal: 16, marginTop: 12, marginBottom: 4, padding: 14, borderRadius: 18, borderWidth: 1 },
+    quickTitle: { fontSize: 13, fontWeight: '800', marginBottom: 10, textTransform: 'uppercase', letterSpacing: 0.4 },
+    quickGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    quickAction: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 16, borderWidth: 1 },
+    quickActionText: { fontSize: 13, fontWeight: '700' },
     suggestionsWrapper: { paddingVertical: 10, borderTopWidth: 1, borderTopColor: 'transparent' },
     suggestionsContainer: { paddingHorizontal: 15, gap: 10 },
-    suggestionChip: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, borderWidth: 1 },
-    suggestionText: { fontSize: 13, fontWeight: '600' }
+    suggestionChip: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 14, paddingVertical: 9, borderRadius: 18, borderWidth: 1 },
+    suggestionText: { fontSize: 13, fontWeight: '700' },
+    inputContainer: { flexDirection: 'row', paddingHorizontal: 12, paddingTop: 10, borderTopWidth: 1, alignItems: 'center' },
+    input: { flex: 1, borderRadius: 24, paddingHorizontal: 18, paddingVertical: 12, marginRight: 8, fontSize: 15 },
+    sendBtn: { width: 46, height: 46, borderRadius: 23, justifyContent: 'center', alignItems: 'center' }
 });
 
-const ALL_SUGGESTIONS = [
-    "Is plastic foil recyclable?",
-    "How to recycle glass jars?",
-    "Can I recycle pizza boxes?",
-    "Where is the nearest collection point?",
-    "What are the benefits of recycling?",
-    "How to earn more points?",
-    "Is electronic waste accepted?",
-    "How to wash containers before recycling?"
-];
-
-// Memoized Header to prevent flickering during streaming re-renders
-const ChatHeader = React.memo(({ colors, onClearChat }: { colors: any, onClearChat: () => void }) => (
+const ChatHeader = React.memo(({
+    colors,
+    isCollector,
+    onClearChat,
+    onClose
+}: {
+    colors: any;
+    isCollector: boolean;
+    onClearChat: () => void;
+    onClose: () => void;
+}) => (
     <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
-        <View style={[styles.botIcon, { backgroundColor: colors.backgroundSecondary }]}>
-            <Text style={{ fontSize: 24 }}>🤖</Text>
+        <View style={[styles.botIcon, { backgroundColor: colors.badgeBackground }]}>
+            <Ionicons name="sparkles" size={23} color={colors.primary} />
         </View>
+
         <View style={{ flex: 1 }}>
-            <Text style={[styles.title, { color: colors.text }]}>Eco-Assistant</Text>
-            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Online • Gemini</Text>
+            <View style={styles.titleRow}>
+                <Text style={[styles.title, { color: colors.text }]}>EcoBot</Text>
+                <View style={[styles.roleBadge, { backgroundColor: colors.backgroundSecondary }]}>
+                    <Text style={[styles.roleBadgeText, { color: colors.primary }]}>
+                        {isCollector ? 'COLLECTOR' : 'CONTRIBUTOR'}
+                    </Text>
+                </View>
+            </View>
+            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Recycle Go assistant - Gemini</Text>
         </View>
-        <TouchableOpacity style={{ padding: 8 }} onPress={onClearChat}>
-            <Ionicons name="trash-outline" size={20} color={colors.textSecondary} />
-        </TouchableOpacity>
+
+        <View style={styles.headerActions}>
+            <TouchableOpacity style={[styles.headerButton, { backgroundColor: colors.backgroundSecondary }]} onPress={onClearChat}>
+                <Ionicons name="refresh-outline" size={19} color={colors.textSecondary} />
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.headerButton, { backgroundColor: colors.backgroundSecondary }]} onPress={onClose}>
+                <Ionicons name="close" size={20} color={colors.textSecondary} />
+            </TouchableOpacity>
+        </View>
     </View>
 ));
 ChatHeader.displayName = 'ChatHeader';
 
-// Memoized Message Bubble to optimize rendering of the growing text list
-const MessageBubble = React.memo(({ item, colors }: { item: Message, colors: any }) => (
+const MessageBubble = React.memo(({ item, colors }: { item: Message; colors: any }) => (
     <View style={styles.bubbleWrapper}>
         <View style={[
             styles.bubble,
@@ -90,12 +178,19 @@ const MessageBubble = React.memo(({ item, colors }: { item: Message, colors: any
                 ? [styles.userBubble, { backgroundColor: colors.userBubble }]
                 : [styles.botBubble, { backgroundColor: colors.botBubble }]
         ]}>
-            <Text style={[
-                styles.msgText,
-                item.sender === 'user' ? [styles.userText, { color: colors.textInverse }] : [styles.botText, { color: colors.text }]
-            ]}>
-                {item.text}
-            </Text>
+            {item.sender === 'bot' && item.text.length === 0 ? (
+                <View style={styles.typingRow}>
+                    <ActivityIndicator size="small" color={colors.primary} />
+                    <Text style={[styles.typingText, { color: colors.textSecondary }]}>Thinking</Text>
+                </View>
+            ) : (
+                <Text style={[
+                    styles.msgText,
+                    { color: item.sender === 'user' ? colors.textInverse : colors.text }
+                ]}>
+                    {item.text}
+                </Text>
+            )}
         </View>
 
         {item.showContactButtons && (
@@ -120,22 +215,33 @@ const MessageBubble = React.memo(({ item, colors }: { item: Message, colors: any
 ));
 MessageBubble.displayName = 'MessageBubble';
 
-export default function EcoBot({ 
-    visible, onClose, onScan, onOpenCart, onViewProfile, onTrack, 
-    onOptimizeRoute, onMarkArrived,
-    userStats, initialMessage 
+export default function EcoBot({
+    visible,
+    onClose,
+    onScan,
+    onOpenCart,
+    onViewProfile,
+    onTrack,
+    onOptimizeRoute,
+    onMarkArrived,
+    userStats,
+    initialMessage
 }: EcoBotProps) {
     const { colors } = useTheme();
     const insets = useSafeAreaInsets();
+    const isCollector = !!(onOptimizeRoute || onMarkArrived);
+    const storageKey = getStorageKey(isCollector);
+
     const [messages, setMessages] = useState<Message[]>([]);
-    const [inputText, setInputText] = useState("");
+    const [inputText, setInputText] = useState('');
     const [suggestions, setSuggestions] = useState<string[]>([]);
     const [isStreaming, setIsStreaming] = useState(false);
     const [isRecording, setIsRecording] = useState(false);
-    const flatListRef = useRef<FlatList>(null);
-    const streamingTextRef = useRef("");
-    
-    // Custom recording options for Gemini Native Audio (16kHz Mono)
+
+    const flatListRef = useRef<FlatList<Message>>(null);
+    const hasHydratedRef = useRef(false);
+    const liveClient = useRef<any>(null);
+
     const geminiAudioOptions = {
         extension: Platform.OS === 'ios' ? '.wav' : '.m4a',
         sampleRate: 16000,
@@ -143,45 +249,179 @@ export default function EcoBot({
         bitRate: 256000,
         android: {
             outputFormat: 'mpeg4' as any,
-            audioEncoder: 'aac' as any,
+            audioEncoder: 'aac' as any
         },
         ios: {
-            outputFormat: 'lpcm' as any, // LINEARPCM
-            audioQuality: 127, // MAX
+            outputFormat: 'lpcm' as any,
+            audioQuality: 127,
             linearPCMBitDepth: 16,
             linearPCMIsBigEndian: false,
-            linearPCMIsFloat: false,
-        },
+            linearPCMIsFloat: false
+        }
     };
 
     const recorder = useAudioRecorder(geminiAudioOptions as any);
-    const liveClient = useRef<any>(null);
 
-    // Setup suggestions and initial message when modal opens
+    const quickActions: QuickAction[] = useMemo(() => (
+        isCollector
+            ? [
+                { label: 'Fast route', prompt: 'Optimize my route for fastest pickup sequence.', icon: 'navigate-outline', localAction: 'fastRoute' },
+                { label: 'Green route', prompt: 'Optimize my route using green eco mode.', icon: 'leaf-outline', localAction: 'greenRoute' },
+                { label: 'Arrived', prompt: 'I have arrived at the pickup location.', icon: 'checkmark-circle-outline', localAction: 'arrived' },
+                { label: 'Weight help', prompt: 'How do I verify weight during collection?', icon: 'scale-outline' }
+            ]
+            : [
+                { label: 'Scan item', prompt: 'Open my scanner so I can scan a recyclable item.', icon: 'camera-outline', localAction: 'scan' },
+                { label: 'Cart', prompt: 'Open my cart and explain what happens before pickup.', icon: 'cart-outline', localAction: 'cart' },
+                { label: 'Prepare items', prompt: 'How should I prepare bottles, cans, and paper before collection?', icon: 'water-outline' },
+                { label: 'Track pickup', prompt: 'Track my collector and explain the pickup status.', icon: 'map-outline', localAction: 'track' }
+            ]
+    ), [isCollector]);
+
+    const triggerActionsFromReply = (reply: string) => {
+        if (reply.includes('[ACTION_SCAN]') && onScan) {
+            setTimeout(onScan, 800);
+        } else if (reply.includes('[ACTION_OPEN_CART]') && onOpenCart) {
+            setTimeout(onOpenCart, 800);
+        } else if (reply.includes('[ACTION_VIEW_PROFILE]') && onViewProfile) {
+            setTimeout(onViewProfile, 800);
+        } else if (reply.includes('[ACTION_TRACK_DRIVER]') && onTrack) {
+            setTimeout(onTrack, 800);
+        } else if (reply.includes('[ACTION_REOPTIMIZE_FAST]') && onOptimizeRoute) {
+            setTimeout(() => onOptimizeRoute('standard'), 800);
+        } else if (reply.includes('[ACTION_REOPTIMIZE_GREEN]') && onOptimizeRoute) {
+            setTimeout(() => onOptimizeRoute('green'), 800);
+        } else if (reply.includes('[ACTION_ARRIVED]') && onMarkArrived) {
+            setTimeout(onMarkArrived, 800);
+        }
+    };
+
+    const resetChat = async () => {
+        const welcome: Message = { id: Date.now().toString(), text: getWelcomeMessage(isCollector), sender: 'bot' };
+        setMessages([welcome]);
+        setSuggestions((isCollector ? COLLECTOR_SUGGESTIONS : CONTRIBUTOR_SUGGESTIONS).slice(0, 3));
+        await AsyncStorage.setItem(storageKey, JSON.stringify([welcome]));
+    };
+
+    const runLocalAction = (action: QuickAction['localAction']) => {
+        if (!action) return false;
+
+        if (action === 'scan' && onScan) {
+            setTimeout(onScan, 500);
+            return "Opening the scanner. Take a clear photo of one recyclable item.";
+        }
+
+        if (action === 'cart' && onOpenCart) {
+            setTimeout(onOpenCart, 500);
+            return "Opening your cart. Review items before requesting collection.";
+        }
+
+        if (action === 'track' && onTrack) {
+            setTimeout(onTrack, 500);
+            return "Opening pickup tracking so you can follow the collector status.";
+        }
+
+        if (action === 'fastRoute' && onOptimizeRoute) {
+            setTimeout(() => onOptimizeRoute('standard'), 500);
+            return "Fast route selected. I will optimize the pickup sequence for speed.";
+        }
+
+        if (action === 'greenRoute' && onOptimizeRoute) {
+            setTimeout(() => onOptimizeRoute('green'), 500);
+            return "Green route selected. I will optimize the route for lower travel impact.";
+        }
+
+        if (action === 'arrived' && onMarkArrived) {
+            setTimeout(onMarkArrived, 500);
+            return "Marking you as arrived. Continue with collection and weight verification.";
+        }
+
+        return false;
+    };
+
+    const detectLocalIntent = (text: string): QuickAction['localAction'] | undefined => {
+        const lower = text.toLowerCase();
+
+        if (!isCollector && /\b(camera|scan|scanner|photo|take picture)\b/.test(lower)) return 'scan';
+        if (!isCollector && /\b(cart|checkout|basket)\b/.test(lower)) return 'cart';
+        if (!isCollector && /\b(track|tracking|driver|collector)\b/.test(lower)) return 'track';
+        if (isCollector && /\b(fast|fastest|standard|speed)\b/.test(lower) && /\b(route|optimize|navigation)\b/.test(lower)) return 'fastRoute';
+        if (isCollector && /\b(green|eco|fuel|co2)\b/.test(lower) && /\b(route|optimize|navigation)\b/.test(lower)) return 'greenRoute';
+        if (isCollector && /\b(arrived|reached|i am here|i'm here)\b/.test(lower)) return 'arrived';
+
+        return undefined;
+    };
+
+    const handleQuickAction = (action: QuickAction) => {
+        const localReply = runLocalAction(action.localAction);
+        if (localReply) {
+            const now = Date.now();
+            setMessages(prev => [
+                ...prev,
+                { id: now.toString(), text: action.prompt, sender: 'user' },
+                { id: (now + 1).toString(), text: localReply, sender: 'bot' }
+            ]);
+            setSuggestions([]);
+            return;
+        }
+
+        handleSend(action.prompt);
+    };
+
     useEffect(() => {
-        if (visible) {
-            const shuffled = [...ALL_SUGGESTIONS].sort(() => 0.5 - Math.random());
-            setSuggestions(shuffled.slice(0, 3));
-            
-            // Set initial messages
-            if (initialMessage) {
-                setMessages([{ id: Date.now().toString(), text: initialMessage, sender: 'bot' }]);
-            } else {
-                setMessages([{ id: Date.now().toString(), text: "Hi! I'm EcoBot 🤖. Not sure if something is recyclable? Ask me!", sender: 'bot' }]);
-            }
-            
-            // Warm up Gemini Live WebSocket
-            import('../lib/geminiLive').then(({ GeminiLiveClient }) => {
-                liveClient.current = new GeminiLiveClient((resp) => {
-                    // This can be used for real-time streaming in the future
-                });
-            });
-        } else {
+        if (!visible) {
             if (liveClient.current) {
                 liveClient.current.close();
+                liveClient.current = null;
             }
+            hasHydratedRef.current = false;
+            return;
         }
-    }, [visible, initialMessage]);
+
+        const baseSuggestions = isCollector ? COLLECTOR_SUGGESTIONS : CONTRIBUTOR_SUGGESTIONS;
+        setSuggestions([...baseSuggestions].sort(() => 0.5 - Math.random()).slice(0, 3));
+
+        const hydrateMessages = async () => {
+            if (initialMessage) {
+                setMessages([{ id: Date.now().toString(), text: initialMessage, sender: 'bot' }]);
+                hasHydratedRef.current = true;
+                return;
+            }
+
+            try {
+                const saved = await AsyncStorage.getItem(storageKey);
+                const parsed = saved ? JSON.parse(saved) as Message[] : [];
+
+                if (Array.isArray(parsed) && parsed.length > 0) {
+                    setMessages(parsed.slice(-CHAT_HISTORY_LIMIT));
+                } else {
+                    setMessages([{ id: Date.now().toString(), text: getWelcomeMessage(isCollector), sender: 'bot' }]);
+                }
+            } catch (error) {
+                console.warn('Failed to load EcoBot history', error);
+                setMessages([{ id: Date.now().toString(), text: getWelcomeMessage(isCollector), sender: 'bot' }]);
+            } finally {
+                hasHydratedRef.current = true;
+            }
+        };
+
+        hydrateMessages();
+
+        import('../lib/geminiLive').then(({ GeminiLiveClient }) => {
+            liveClient.current = new GeminiLiveClient(() => undefined);
+        }).catch((error) => {
+            console.warn('Gemini Live warmup skipped', error);
+        });
+    }, [visible, initialMessage, isCollector, storageKey]);
+
+    useEffect(() => {
+        if (!visible || !hasHydratedRef.current || messages.length === 0) return;
+
+        const trimmedMessages = messages.slice(-CHAT_HISTORY_LIMIT);
+        AsyncStorage.setItem(storageKey, JSON.stringify(trimmedMessages)).catch((error) => {
+            console.warn('Failed to save EcoBot history', error);
+        });
+    }, [messages, storageKey, visible]);
 
     const handleVoiceRecord = async () => {
         try {
@@ -190,29 +430,25 @@ export default function EcoBot({
                 await recorder.stop();
                 const uri = recorder.uri;
                 if (!uri) return;
-                
+
                 const botMsgId = Date.now().toString();
-                setMessages(prev => [...prev, { id: botMsgId, text: '🎧 Processing Voice...', sender: 'bot' }]);
-                
-                // Read audio as base64
+                setMessages(prev => [...prev, { id: botMsgId, text: 'Processing voice command...', sender: 'bot' }]);
+
                 const base64 = await FileSystem.readAsStringAsync(uri, { encoding: 'base64' as any });
-                
-                // Use the improved Live-capable processing
-                const responseStr = await processVoiceCommand(base64, Platform.OS === 'ios' ? "audio/wav" : "audio/mp4");
+                const responseStr = await processVoiceCommand(base64, Platform.OS === 'ios' ? 'audio/wav' : 'audio/mp4');
                 const result = JSON.parse(responseStr);
-                
+
                 let finalText = "Sorry, I couldn't understand that.";
-                
+
                 if (result.error) {
                     if (result.code === 429) {
-                        finalText = `AI is cooling down! 🧊 Please wait ${result.retryAfter || 10} seconds before the next command.`;
+                        finalText = `AI is busy. Please wait ${result.retryAfter || 10} seconds before the next command.`;
                     } else {
-                        finalText = `Oops! ${result.message || "I'm having trouble connecting."} 🤖`;
+                        finalText = `Oops. ${result.message || "I'm having trouble connecting."}`;
                     }
                 } else if (result.action || result.responseMsg) {
                     finalText = result.responseMsg || `Triggered: ${result.action}`;
-                    
-                    // Trigger Actions
+
                     if (result.action === '[ACTION_SCAN]' && onScan) setTimeout(onScan, 800);
                     else if (result.action === '[ACTION_OPEN_CART]' && onOpenCart) setTimeout(onOpenCart, 800);
                     else if (result.action === '[ACTION_VIEW_PROFILE]' && onViewProfile) setTimeout(onViewProfile, 800);
@@ -221,10 +457,15 @@ export default function EcoBot({
                     else if (result.action === '[ACTION_REOPTIMIZE_GREEN]' && onOptimizeRoute) setTimeout(() => onOptimizeRoute('green'), 800);
                     else if (result.action === '[ACTION_ARRIVED]' && onMarkArrived) setTimeout(onMarkArrived, 800);
                 }
-                
+
                 setMessages(prev => prev.map(m => m.id === botMsgId ? { ...m, text: finalText } : m));
             } else {
-                await requestRecordingPermissionsAsync();
+                const permission = await requestRecordingPermissionsAsync();
+                if (!permission.granted) {
+                    setMessages(prev => [...prev, { id: Date.now().toString(), text: 'Microphone permission is needed for voice commands.', sender: 'bot' }]);
+                    return;
+                }
+
                 await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
                 await recorder.prepareToRecordAsync();
                 recorder.record();
@@ -233,59 +474,47 @@ export default function EcoBot({
         } catch (err) {
             console.error('Voice record failed', err);
             setIsRecording(false);
+            setMessages(prev => [...prev, { id: Date.now().toString(), text: 'Voice command failed. Please try typing your request instead.', sender: 'bot' }]);
         }
     };
 
     const handleSend = async (overrideText?: string) => {
-        const textToSend = overrideText || inputText;
-        if (!textToSend.trim() || isStreaming) return;
+        const textToSend = (overrideText || inputText).trim();
+        if (!textToSend || isStreaming) return;
+
+        const localIntent = detectLocalIntent(textToSend);
+        const localReply = runLocalAction(localIntent);
+        if (localReply) {
+            const now = Date.now();
+            setMessages(prev => [
+                ...prev,
+                { id: now.toString(), text: textToSend, sender: 'user' },
+                { id: (now + 1).toString(), text: localReply, sender: 'bot' }
+            ]);
+            setInputText('');
+            setSuggestions([]);
+            return;
+        }
 
         const userMsg: Message = { id: Date.now().toString(), text: textToSend, sender: 'user' };
         const botMsgId = (Date.now() + 1).toString();
         const botMsg: Message = { id: botMsgId, text: '', sender: 'bot' };
+        const nextMessages = [...messages, userMsg, botMsg];
 
-        setMessages(prev => [...prev, userMsg, botMsg]);
-        setInputText("");
+        setMessages(nextMessages);
+        setInputText('');
         setSuggestions([]);
         setIsStreaming(true);
-        streamingTextRef.current = "";
 
         try {
             const finalReply = await askEcoAgent(textToSend, messages, userStats);
-            streamingTextRef.current = finalReply;
+            const hasAction = finalReply.includes('[CONTACT_ACTION]');
 
-            const finalProcessed = finalReply;
-            const hasAction = finalProcessed.includes('[CONTACT_ACTION]');
-            
-            // Handle Navigation Triggers
-            if (finalProcessed.includes('[ACTION_SCAN]') && onScan) {
-                setTimeout(() => onScan(), 800);
-            } else if (finalProcessed.includes('[ACTION_OPEN_CART]') && onOpenCart) {
-                setTimeout(() => onOpenCart(), 800);
-            } else if (finalProcessed.includes('[ACTION_VIEW_PROFILE]') && onViewProfile) {
-                setTimeout(() => onViewProfile(), 800);
-            } else if (finalProcessed.includes('[ACTION_TRACK_DRIVER]') && onTrack) {
-                setTimeout(() => onTrack(), 800);
-            } else if (finalProcessed.includes('[ACTION_REOPTIMIZE_FAST]') && onOptimizeRoute) {
-                setTimeout(() => onOptimizeRoute('standard'), 800);
-            } else if (finalProcessed.includes('[ACTION_REOPTIMIZE_GREEN]') && onOptimizeRoute) {
-                setTimeout(() => onOptimizeRoute('green'), 800);
-            } else if (finalProcessed.includes('[ACTION_ARRIVED]') && onMarkArrived) {
-                setTimeout(() => onMarkArrived(), 800);
-            }
+            triggerActionsFromReply(finalReply);
 
-            const cleanFinal = finalProcessed
-                .replace('[CONTACT_ACTION]', '')
-                .replace('[ACTION_SCAN]', '')
-                .replace('[ACTION_OPEN_CART]', '')
-                .replace('[ACTION_VIEW_PROFILE]', '')
-                .replace('[ACTION_TRACK_DRIVER]', '')
-                .replace('[ACTION_REOPTIMIZE_FAST]', '')
-                .replace('[ACTION_REOPTIMIZE_GREEN]', '')
-                .replace('[ACTION_ARRIVED]', '')
-                .replace('[ACTION_EARNINGS]', '')
-                .trim();
-
+            const cleanFinal = isAiServiceLimitReply(finalReply)
+                ? 'The AI assistant is busy right now. App shortcuts like scanner, cart, tracking, and route actions still work. Please try the question again in a few seconds.'
+                : sanitizeAgentReply(finalReply) || 'Done.';
             setMessages(prev =>
                 prev.map(m =>
                     m.id === botMsgId
@@ -293,12 +522,12 @@ export default function EcoBot({
                         : m
                 )
             );
-        } catch (error: any) {
+        } catch (error) {
             console.error('Chat error:', error);
             setMessages(prev =>
                 prev.map(m =>
                     m.id === botMsgId
-                        ? { ...m, text: 'Sorry, I\'m having trouble connecting to the assistant. 🤖' }
+                        ? { ...m, text: "Sorry, I'm having trouble connecting to the assistant." }
                         : m
                 )
             );
@@ -309,23 +538,44 @@ export default function EcoBot({
 
     return (
         <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-            <View style={[styles.container, { paddingTop: Platform.OS === 'android' ? 20 : 0, backgroundColor: colors.backgroundSecondary }]}>
+            <View style={[styles.container, { paddingTop: Platform.OS === 'android' ? Math.max(insets.top, 28) : 0, backgroundColor: colors.backgroundSecondary }]}>
                 <ChatHeader
                     colors={colors}
-                    onClearChat={() => setMessages([{ id: Date.now().toString(), text: "Hi! I'm EcoBot 🤖. Not sure if something is recyclable? Ask me!", sender: 'bot' }])}
+                    isCollector={isCollector}
+                    onClearChat={resetChat}
+                    onClose={onClose}
                 />
 
                 <KeyboardAvoidingView
                     style={{ flex: 1 }}
-                    behavior={Platform.OS === "ios" ? "padding" : undefined}
+                    behavior={Platform.OS === 'ios' ? 'padding' : undefined}
                 >
+                    <View style={[styles.quickPanel, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                        <Text style={[styles.quickTitle, { color: colors.textSecondary }]}>
+                            {isCollector ? 'Collector commands' : 'Helpful shortcuts'}
+                        </Text>
+                        <View style={styles.quickGrid}>
+                            {quickActions.map(action => (
+                                <TouchableOpacity
+                                    key={action.label}
+                                    style={[styles.quickAction, { backgroundColor: colors.backgroundSecondary, borderColor: colors.border }]}
+                                    onPress={() => handleQuickAction(action)}
+                                    disabled={isStreaming}
+                                >
+                                    <Ionicons name={action.icon} size={16} color={colors.primary} />
+                                    <Text style={[styles.quickActionText, { color: colors.text }]}>{action.label}</Text>
+                                </TouchableOpacity>
+                            ))}
+                        </View>
+                    </View>
+
                     <FlatList
                         ref={flatListRef}
                         data={messages}
                         keyExtractor={item => item.id}
                         contentContainerStyle={styles.listContent}
                         style={{ flex: 1 }}
-                        onContentSizeChange={() => flatListRef.current?.scrollToEnd()}
+                        onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
                         renderItem={({ item }) => <MessageBubble item={item} colors={colors} />}
                         removeClippedSubviews={false}
                     />
@@ -333,12 +583,14 @@ export default function EcoBot({
                     {suggestions.length > 0 && (
                         <View style={styles.suggestionsWrapper}>
                             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.suggestionsContainer}>
-                                {suggestions.map((s, i) => (
+                                {suggestions.map(s => (
                                     <TouchableOpacity
-                                        key={i}
-                                        style={[styles.suggestionChip, { backgroundColor: colors.card, borderColor: colors.primary }]}
+                                        key={s}
+                                        style={[styles.suggestionChip, { backgroundColor: colors.card, borderColor: colors.border }]}
                                         onPress={() => handleSend(s)}
+                                        disabled={isStreaming}
                                     >
+                                        <Ionicons name="chatbubble-ellipses-outline" size={15} color={colors.primary} />
                                         <Text style={[styles.suggestionText, { color: colors.primary }]}>{s}</Text>
                                     </TouchableOpacity>
                                 ))}
@@ -351,24 +603,25 @@ export default function EcoBot({
                             style={[styles.input, { backgroundColor: colors.backgroundSecondary, color: colors.text }]}
                             value={inputText}
                             onChangeText={setInputText}
-                            placeholder="Type e.g., 'Is foil recyclable?'"
+                            placeholder={isCollector ? 'Ask about route, arrival, or weight...' : "Ask e.g. 'Is foil recyclable?'"}
                             placeholderTextColor={colors.textTertiary}
                             onSubmitEditing={() => handleSend()}
+                            editable={!isStreaming}
                         />
                         <TouchableOpacity
                             style={[styles.sendBtn, { backgroundColor: colors.primary, opacity: isStreaming ? 0.5 : 1 }]}
                             onPress={() => handleSend()}
                             disabled={isStreaming}
                         >
-                            <Ionicons name={isStreaming ? "ellipsis-horizontal" : "send"} size={20} color={colors.textInverse} />
+                            <Ionicons name={isStreaming ? 'ellipsis-horizontal' : 'send'} size={20} color={colors.textInverse} />
                         </TouchableOpacity>
-                        
+
                         <TouchableOpacity
-                            style={[styles.sendBtn, { backgroundColor: isRecording ? '#ff4444' : colors.card, marginLeft: 8 }]}
+                            style={[styles.sendBtn, { backgroundColor: isRecording ? colors.error : colors.backgroundSecondary, marginLeft: 8 }]}
                             onPress={handleVoiceRecord}
                             disabled={isStreaming}
                         >
-                            <Ionicons name={isRecording ? "stop" : "mic"} size={20} color={isRecording ? 'white' : colors.primary} />
+                            <Ionicons name={isRecording ? 'stop' : 'mic'} size={20} color={isRecording ? colors.textInverse : colors.primary} />
                         </TouchableOpacity>
                     </View>
                 </KeyboardAvoidingView>

@@ -127,7 +127,7 @@ export default function TrackingView({
             </View>
             <Text style={[styles.sheetTitle, { color: colors.text }]}>Pickup request sent</Text>
             <Text style={[styles.confirmText, { color: colors.textSecondary }]}>
-                Waiting for a collector to accept your request. Keep this screen open during the demo to show live assignment.
+                Waiting for a collector to accept your request. We will update this screen as soon as someone is assigned.
             </Text>
             <View style={[styles.waitingPanel, { backgroundColor: colors.backgroundSecondary, borderColor: colors.border }]}>
                 <MaterialCommunityIcons name="truck-fast" size={24} color={colors.trackingBlue} />
@@ -171,8 +171,8 @@ export default function TrackingView({
             <View style={[styles.driverRow, { backgroundColor: colors.backgroundSecondary, borderColor: colors.border }]}>
                 <Image source={{ uri: collectorAvatar || "https://i.pravatar.cc/150?u=default" }} style={[styles.driverAvatar, { backgroundColor: colors.border }]} />
                 <View style={{ flex: 1, marginLeft: 15 }}>
-                    <Text style={[styles.driverName, { color: colors.text }]}>{collectorName || "Unknown Collector"}</Text>
-                    <Text style={[styles.driverPlate, { color: colors.textSecondary }]}>JQV 8821 - Toyota Hilux</Text>
+                    <Text style={[styles.driverName, { color: colors.text }]}>{collectorName || "Assigned collector"}</Text>
+                    <Text style={[styles.driverPlate, { color: colors.textSecondary }]}>Verified recycling pickup</Text>
                 </View>
 
                 <TouchableOpacity style={[styles.callBtn, { backgroundColor: colors.background }]} onPress={onOpenChat}>

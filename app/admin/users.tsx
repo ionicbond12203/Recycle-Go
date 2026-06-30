@@ -90,7 +90,7 @@ export default function UsersManager() {
                             // 1. Check if the administrator is actually authenticated in Supabase
                             const { data: { session } } = await supabase.auth.getSession();
                             if (!session) {
-                                throw new Error("You must be logged in with a real account (not mock Dev Admin) for RLS policies to work.");
+                                throw new Error("You must be logged in with a real account for RLS policies to work.");
                             }
 
                             if (userId === session.user.id) {

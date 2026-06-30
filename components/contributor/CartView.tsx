@@ -68,7 +68,7 @@ export default function CartView({ cart, onUpdateQuantity, onAddMore, onReviewAd
                             </View>
                             <View style={[styles.cartBadge, { backgroundColor: colors.badgeBackground }]}>
                                 <Ionicons name="leaf-outline" size={16} color={colors.primary} />
-                                <Text style={[styles.cartBadgeText, { color: colors.primary }]}>Demo ready</Text>
+                                <Text style={[styles.cartBadgeText, { color: colors.primary }]}>Pickup ready</Text>
                             </View>
                         </View>
                         <LinearGradient

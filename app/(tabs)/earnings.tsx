@@ -226,7 +226,7 @@ export default function EarningsScreen() {
                   <View style={styles.itemDetails}>
                     <Text style={[styles.itemTitle, { color: currentTheme.textPrimary }]}>{item.weight_kg}kg Collection</Text>
                     <Text style={[styles.itemSub, { color: currentTheme.textSecondary }]}>
-                      {new Date(item.created_at).toLocaleDateString()} • {item.contributors?.address || 'Verified Scan'}
+                      {new Date(item.created_at).toLocaleDateString()} • {item.contributors?.address || 'Verified pickup'}
                     </Text>
                   </View>
                   <View style={styles.itemAmountWrapper}>

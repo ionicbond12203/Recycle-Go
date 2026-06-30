@@ -169,7 +169,7 @@ export default function ScannerView({ onScan, onClose }: ScannerViewProps) {
                     <Text style={styles.instructionText}>{t('scanner.pointCamera')}</Text>
                     <View style={styles.helperPill}>
                         <Ionicons name="images-outline" size={14} color="#A7F3D0" />
-                        <Text style={styles.helperText}>Gallery is best for emulator demo</Text>
+                        <Text style={styles.helperText}>Use gallery if the camera is unavailable</Text>
                     </View>
                 </View>
             </View>

@@ -81,7 +81,7 @@ export default function LoginScreen() {
           {t('guide.plastic.title') ? t('home.welcome') : "Join the recycling revolution."}
         </Text>
 
-        {showAdmin && (
+        {showAdmin && __DEV__ && (
           <View style={{ marginBottom: 20, width: '100%', alignItems: 'center' }}>
             {/* Dev Bypass Button */}
             <TouchableOpacity
@@ -98,7 +98,7 @@ export default function LoginScreen() {
               }}
               onPress={() => setShowPasswordModal(true)}
             >
-              <Text style={{ color: '#fff', fontWeight: 'bold' }}>🚀 Force Login as Dev Admin</Text>
+              <Text style={{ color: '#fff', fontWeight: 'bold' }}>Open Local Admin Session</Text>
             </TouchableOpacity>
 
             {user && (
@@ -122,7 +122,7 @@ export default function LoginScreen() {
                   }
                 }}
               >
-                <Text style={{ color: '#fff', fontWeight: 'bold' }}>⭐ Promote Current User to Admin</Text>
+                <Text style={{ color: '#fff', fontWeight: 'bold' }}>Grant Admin Role</Text>
               </TouchableOpacity>
             )}
           </View>

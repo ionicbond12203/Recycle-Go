@@ -1,8 +1,16 @@
-import { APP_KNOWLEDGE } from "./knowledgeBase";
+import { APP_KNOWLEDGE, retrieveKnowledgeContext } from "./knowledgeBase";
 // Reload trigger
 
 const API_KEY = process.env.EXPO_PUBLIC_GEMINI_API_KEY || "";
 const TAVILY_KEY = process.env.EXPO_PUBLIC_TAVILY_API_KEY || "";
+const TEXT_MODEL_FALLBACKS = [
+    "gemini-3.1-flash-lite",
+    "gemini-2.5-flash-lite",
+    "gemini-3-flash",
+    "gemini-2.5-flash",
+    "gemini-3.5-flash",
+    "gemini-flash-latest"
+];
 
 // Reuse for general translation/extraction
 const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${API_KEY}`;
@@ -345,6 +353,7 @@ export async function getDailyTip(language: 'en' | 'zh' | 'ms' = 'en'): Promise<
 
 export async function askEcoAgent(prompt: string, history: ChatMessage[] = [], userStats?: { points: number, savedCO2: string, recycled: string }): Promise<string> {
     const API_KEY = process.env.EXPO_PUBLIC_GEMINI_API_KEY || "";
+    const retrievedContext = retrieveKnowledgeContext(prompt);
     let contents: any[] = history.map(m => ({
         role: m.sender === 'user' ? 'user' : 'model',
         parts: [{ text: m.text }]
@@ -360,9 +369,18 @@ The current user's real environmental and financial data is as follows:
 - Total CO2 Saved: ${userStats?.savedCO2 || '0kg'}
 - Total Weight Recycled: ${userStats?.recycled || '0'} kg
 
+RETRIEVED APP KNOWLEDGE:
+Use this retrieved context as the main factual source for Recycle-Go and recycling questions. If the answer is not covered by the retrieved context or app state, say what you can confirm and avoid inventing details.
+${retrievedContext}
+
 ROLES:
 - If the user mentions "Earnings", "Balance", or "Weight", use the data above.
-- If the user mentions "Navigation", "Route", or "Arrived", they are likely a Collector (Driver). Assist them with Logistics.`;
+- If the user mentions "Navigation", "Route", or "Arrived", they are likely a Collector (Driver). Assist them with Logistics.
+
+APP FACTS:
+- Recycle-Go was developed by IONIC.
+- Developer contact email: ionicb83@gmail.com.
+- If the user asks who developed the app, who the author is, or how to contact the developer, answer with IONIC and the contact email. Keep it brief and use the user's language.`;
 
     const tools = [{
         functionDeclarations: [
@@ -421,7 +439,7 @@ ROLES:
         ]
     }];
 
-    const models = ["gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-flash-latest"];
+    const models = TEXT_MODEL_FALLBACKS;
 
     let actionTags: string[] = [];
 
@@ -448,7 +466,12 @@ ROLES:
                 if (response.ok) {
                     success = true;
                     break;
-                } else if (response.status === 429) {
+                } else if (
+                    response.status === 429 ||
+                    response.status === 500 ||
+                    response.status === 503 ||
+                    data.error?.message?.toLowerCase?.().includes("high demand")
+                ) {
                     console.log(`⚠️ Quota hit for ${modelId} in Agent loop, trying next...`);
                     continue; 
                 } else {
@@ -522,7 +545,7 @@ ROLES:
 // 语音转动作处理：使用截图中的 Gemini 3 Flash 模型
 export async function processVoiceCommand(base64Audio: string, mimeType: string = "audio/mp4"): Promise<string> {
     const API_KEY = process.env.EXPO_PUBLIC_GEMINI_API_KEY || "";
-    const models = ["gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-flash-latest"];
+    const models = TEXT_MODEL_FALLBACKS;
     
     const prompt = `You are a voice command parser for a recycling app (Recycle-Go). 
 Listen to the user's audio and extract their intent.
