@@ -173,7 +173,7 @@ export default function CollectorHomeScreen() {
     reoptimizeRoute,
   } = useCollectorNavigation({
     activeQueue,
-    region,
+    getCurrentLocation: () => latestDriverLocationRef.current,
     googleMapsApiKey: GOOGLE_MAPS_API_KEY,
     setActiveQueue,
     setRouteMetrics,
@@ -762,6 +762,12 @@ export default function CollectorHomeScreen() {
     // setActiveJob(null);
   };
 
+  const getRouteJobs = () => {
+    if (!activeJob) return activeQueue;
+    if (activeQueue.some((job: Job) => job.id === activeJob.id)) return activeQueue;
+    return [...activeQueue, activeJob];
+  };
+
   /**
    * Initiates the optimized route for multiple pickups.
    * 
@@ -772,30 +778,34 @@ export default function CollectorHomeScreen() {
    * 4. Auto-accepts the first job in the new sequence.
    */
   const handleStartRoute = () => {
-    if (activeQueue.length === 0) {
-      if (activeJob) {
-        // Just start single
-        handleAcceptJob(activeJob);
-      }
+    const routeJobs = getRouteJobs();
+
+    if (routeJobs.length === 0) {
+      return;
+    }
+
+    if (routeJobs.length === 1) {
+      handleAcceptJob(routeJobs[0]);
       return;
     }
 
     // Optimize Route using Real Google Data (Matrix + Elevation)
-    const startPoint: Point = { id: 'start', latitude: region.latitude, longitude: region.longitude };
+    const currentLocation = latestDriverLocationRef.current;
+    const startPoint: Point = { id: 'start', latitude: currentLocation.latitude, longitude: currentLocation.longitude };
 
     // Set a loading state before starting async optimization
     setAppState('searching');
 
-    solveRealTSP(startPoint, activeQueue, GOOGLE_MAPS_API_KEY, algorithmMode)
+    solveRealTSP(startPoint, routeJobs, GOOGLE_MAPS_API_KEY, algorithmMode)
       .then(result => {
         // Map Point results back to the original Job objects to preserve all fields (address, name, etc.)
         const optimizedJobs = result.path.slice(1).map((p: Point) =>
-          activeQueue.find((j: Job) => j.id === p.id)
+          routeJobs.find((j: Job) => j.id === p.id)
         ).filter(Boolean) as Job[];
 
         setActiveQueue(optimizedJobs);
         setRouteMetrics(result.metrics); // Store for research display
-        handleAcceptJob(optimizedJobs[0]);
+        handleAcceptJob(optimizedJobs[0], optimizedJobs.length > 1, optimizedJobs);
 
         console.log("Real Road Results:", result.metrics);
       })
@@ -806,7 +816,7 @@ export default function CollectorHomeScreen() {
       });
   };
 
-  const handleAcceptJob = async (job: Job) => {
+  const handleAcceptJob = async (job: Job, isMultiStop: boolean = false, queueOverride?: Job[]) => {
     if (!job || !collectorId) return;
 
     try {
@@ -825,8 +835,9 @@ export default function CollectorHomeScreen() {
       console.log("Status updated to assigned. Rows affected:", data?.length);
 
       // 2. If it's a single accept (not via handleStartRoute), calculate metrics for research
-      if (appState !== 'searching') {
-        const startPoint: Point = { id: 'start', latitude: region.latitude, longitude: region.longitude };
+      if (!isMultiStop && appState !== 'searching') {
+        const currentLocation = latestDriverLocationRef.current;
+        const startPoint: Point = { id: 'start', latitude: currentLocation.latitude, longitude: currentLocation.longitude };
         solveRealTSP(startPoint, [job], GOOGLE_MAPS_API_KEY, algorithmMode)
           .then(result => {
             setRouteMetrics(result.metrics);
@@ -854,8 +865,13 @@ export default function CollectorHomeScreen() {
       setAvailableJobs([]);
 
       if (mapRef.current) {
+        const queueForFit = queueOverride || activeQueue;
+        const coordinatesToFit = (isMultiStop && queueForFit.length > 0)
+          ? [latestDriverLocationRef.current, ...queueForFit.map((j: Job) => ({ latitude: j.latitude, longitude: j.longitude }))]
+          : [latestDriverLocationRef.current, { latitude: job.latitude, longitude: job.longitude }];
+
         mapRef.current.fitToCoordinates(
-          [latestDriverLocationRef.current, { latitude: job.latitude, longitude: job.longitude }],
+          coordinatesToFit,
           { edgePadding: { top: 100, right: 50, bottom: 250, left: 50 }, animated: true }
         );
       }
@@ -1024,7 +1040,7 @@ export default function CollectorHomeScreen() {
       stopLocationTracking();
 
       Alert.alert("Job Complete", `Routing to next pickup: ${nextJob.address}...`);
-      handleAcceptJob(nextJob);
+      handleAcceptJob(nextJob, true, remainingQueue);
     } else {
       Alert.alert("All Done!", "Route completed.");
       // Clear route state immediately so the green line disappears from the map
@@ -1073,7 +1089,7 @@ export default function CollectorHomeScreen() {
         <View style={[styles.impactHighlight, { backgroundColor: colors.primary + '15' }]}>
           <MaterialCommunityIcons name="leaf" size={16} color={colors.primary} />
           <Text style={[styles.impactHighlightText, { color: colors.primary }]}>
-            Green Mode: Optimizing for zero emission
+            Green Mode: Optimizing for lower energy
           </Text>
         </View>
       )}
@@ -1100,23 +1116,13 @@ export default function CollectorHomeScreen() {
             <View style={styles.optItem}>
               <Text style={styles.optLabel}>ENERGY SAVED</Text>
               <Text style={[styles.optValue, { color: colors.primary }]}>{(() => {
-                if (algorithmMode === 'green' && routeMetrics.elevationGain > 0) {
-                  // Green mode: compare against an unoptimized route
-                  // Unoptimized route would hit ~2.5x more uphill and ~1.3x more idle time
-                  const unoptEnergy = routeMetrics.distance * 1.0
-                    + routeMetrics.elevationGain * 2.5 * 25.0
-                    + routeMetrics.duration * 0.5 * 1.3;
-                  const saved = Math.max(0, Math.min(99, ((unoptEnergy - routeMetrics.energyScore) / unoptEnergy) * 100));
-                  return saved.toFixed(0);
+                if (routeMetrics.mode === 'green' && routeMetrics.standardEnergy) {
+                  // Calculate actual energy savings relative to Standard Mode
+                  const savings = ((routeMetrics.standardEnergy - routeMetrics.energyScore) / routeMetrics.standardEnergy) * 100;
+                  return Math.max(0, Math.round(savings)).toString();
                 } else {
-                  // Standard mode: estimate optimization vs naive unordered route
-                  // TSP optimization typically saves 15-35% over unoptimized order
-                  const durationMinutes = routeMetrics.duration / 60;
-                  const distKm = routeMetrics.distance / 1000;
-                  // More stops & longer distance = more savings from optimization
-                  const stopCount = Math.max(1, activeQueue.length);
-                  const baseSaving = Math.min(35, 8 + stopCount * 5 + distKm * 0.5);
-                  return Math.round(baseSaving).toString();
+                  // Standard mode has 0% energy savings as it is the baseline
+                  return "0";
                 }
               })()}%</Text>
             </View>
@@ -1340,6 +1346,7 @@ export default function CollectorHomeScreen() {
         googleMapsApiKey={GOOGLE_MAPS_API_KEY}
         onMarkerPress={handleMarkerPress}
         onRouteReady={setRouteInfo}
+        onRouteMetricsReady={setRouteMetrics}
       />
 
       <ChatModal

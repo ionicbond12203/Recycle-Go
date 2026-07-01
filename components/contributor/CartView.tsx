@@ -50,25 +50,25 @@ export default function CartView({ cart, onUpdateQuantity, onAddMore, onReviewAd
                         <View style={[styles.emptyIcon, { backgroundColor: colors.badgeBackground }]}>
                             <Ionicons name="cart-outline" size={32} color={colors.primary} />
                         </View>
-                        <Text style={[styles.emptyTitle, { color: colors.text }]}>Your cart is empty</Text>
+                        <Text style={[styles.emptyTitle, { color: colors.text }]}>{t('cart.emptyTitle')}</Text>
                         <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-                            Scan an item or add it manually before requesting a pickup.
+                            {t('cart.emptyDesc')}
                         </Text>
                         <TouchableOpacity style={[styles.emptyAction, { backgroundColor: colors.primary }]} onPress={onAddMore}>
                             <Ionicons name="camera-outline" size={18} color={colors.textInverse} />
-                            <Text style={[styles.emptyActionText, { color: colors.textInverse }]}>Start scanning</Text>
+                            <Text style={[styles.emptyActionText, { color: colors.textInverse }]}>{t('cart.startScanning')}</Text>
                         </TouchableOpacity>
                     </View>
                 ) : (
                     <>
                         <View style={styles.cartIntroRow}>
                             <View>
-                                <Text style={[styles.sectionEyebrow, { color: colors.primary }]}>PICKUP BASKET</Text>
-                                <Text style={[styles.sectionTitle, { color: colors.text }]}>Ready for collection</Text>
+                                <Text style={[styles.sectionEyebrow, { color: colors.primary }]}>{t('cart.pickupBasket')}</Text>
+                                <Text style={[styles.sectionTitle, { color: colors.text }]}>{t('cart.readyCollection')}</Text>
                             </View>
                             <View style={[styles.cartBadge, { backgroundColor: colors.badgeBackground }]}>
                                 <Ionicons name="leaf-outline" size={16} color={colors.primary} />
-                                <Text style={[styles.cartBadgeText, { color: colors.primary }]}>Pickup ready</Text>
+                                <Text style={[styles.cartBadgeText, { color: colors.primary }]}>{t('cart.pickupReady')}</Text>
                             </View>
                         </View>
                         <LinearGradient
@@ -79,15 +79,15 @@ export default function CartView({ cart, onUpdateQuantity, onAddMore, onReviewAd
                         >
                             <View style={styles.summaryItem}>
                                 <Text style={[styles.summaryValue, { color: colors.text }]}>{totalItems}</Text>
-                                <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Items</Text>
+                                <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>{t('cart.items')}</Text>
                             </View>
                             <View style={[styles.summaryItem, styles.summaryDivider, { borderColor: colors.divider }]}>
                                 <Text style={[styles.summaryValue, { color: colors.primary }]}>{totalPoints}</Text>
-                                <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>Est. points</Text>
+                                <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>{t('cart.estimatedPoints')}</Text>
                             </View>
                             <View style={styles.summaryItem}>
                                 <Text style={[styles.summaryValue, { color: colors.text }]}>{totalCO2.toFixed(1)}kg</Text>
-                                <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>CO2 saved</Text>
+                                <Text style={[styles.summaryLabel, { color: colors.textSecondary }]}>{t('cart.co2Saved')}</Text>
                             </View>
                         </LinearGradient>
 
@@ -98,7 +98,7 @@ export default function CartView({ cart, onUpdateQuantity, onAddMore, onReviewAd
                                 </View>
                                 <View style={styles.cartItemInfo}>
                                     <Text style={[styles.cartItemName, { color: colors.text }]}>{item.name}</Text>
-                                    <Text style={[styles.cartItemMeta, { color: colors.textSecondary }]}>{item.material} - {item.points} pts each</Text>
+                                    <Text style={[styles.cartItemMeta, { color: colors.textSecondary }]}>{t('cart.pointsEach').replace('{material}', item.material).replace('{points}', item.points.toString())}</Text>
                                     <View style={[styles.qtyControl, { backgroundColor: colors.backgroundSecondary, opacity: isLocked ? 0.5 : 1 }]}>
                                         <TouchableOpacity
                                             onPress={() => !isLocked && onUpdateQuantity(item.id, -1)}
@@ -143,7 +143,7 @@ export default function CartView({ cart, onUpdateQuantity, onAddMore, onReviewAd
                     disabled={!isLocked && cart.length === 0}
                 >
                     <Text style={[styles.primaryButtonText, { color: colors.textInverse }]}>
-                        {isLocked ? "Track Active Request" : cart.length === 0 ? t('cart.addItemsFirst') || 'Add items to cart first' : "Review pickup address"}
+                        {isLocked ? t('cart.trackActiveRequest') : cart.length === 0 ? t('cart.addItemsFirst') : t('cart.reviewPickupAddress')}
                     </Text>
                 </TouchableOpacity>
             </View>

@@ -124,7 +124,7 @@ export default function ScannerView({ onScan, onClose }: ScannerViewProps) {
 
                     <TouchableOpacity onPress={handlePickImage} style={styles.permissionGalleryButton} disabled={isScanning}>
                         <Ionicons name="images-outline" size={20} color="#fff" />
-                        <Text style={styles.permissionGalleryText}>Choose from gallery</Text>
+                        <Text style={styles.permissionGalleryText}>{t('scanner.chooseFromGallery')}</Text>
                     </TouchableOpacity>
                 </View>
             </View>
@@ -146,7 +146,7 @@ export default function ScannerView({ onScan, onClose }: ScannerViewProps) {
                 <View style={styles.maskRow}>
                     <View style={styles.scanHeaderCard}>
                         <Ionicons name="sparkles-outline" size={18} color="#A7F3D0" />
-                        <Text style={styles.scanHeaderText}>AI recycling scanner</Text>
+                        <Text style={styles.scanHeaderText}>{t('scanner.aiRecyclingScanner')}</Text>
                     </View>
                 </View>
 
@@ -165,11 +165,10 @@ export default function ScannerView({ onScan, onClose }: ScannerViewProps) {
                 </View>
 
                 {/* Bottom Spacer */}
-                <View style={styles.maskRow}>
-                    <Text style={styles.instructionText}>{t('scanner.pointCamera')}</Text>
+                <View style={[styles.maskRow, styles.bottomHintRow]}>
                     <View style={styles.helperPill}>
                         <Ionicons name="images-outline" size={14} color="#A7F3D0" />
-                        <Text style={styles.helperText}>Use gallery if the camera is unavailable</Text>
+                        <Text style={styles.helperText}>{t('scanner.galleryHint')}</Text>
                     </View>
                 </View>
             </View>
@@ -190,7 +189,7 @@ export default function ScannerView({ onScan, onClose }: ScannerViewProps) {
 
                 <TouchableOpacity onPress={handlePickImage} style={[styles.galleryButton, isScanning && styles.disabledControl]} disabled={isScanning}>
                     <Ionicons name="images-outline" size={22} color="#064E3B" />
-                    <Text style={styles.galleryLabel}>Gallery</Text>
+                    <Text style={styles.galleryLabel}>{t('scanner.gallery')}</Text>
                 </TouchableOpacity>
             </View>
         </View>
@@ -214,6 +213,10 @@ const styles = StyleSheet.create({
         backgroundColor: 'rgba(0,0,0,0.28)',
         justifyContent: 'center',
         alignItems: 'center',
+    },
+    bottomHintRow: {
+        justifyContent: 'flex-start',
+        paddingTop: 18,
     },
     middleRow: {
         height: SCAN_FRAME_SIZE,
@@ -264,13 +267,7 @@ const styles = StyleSheet.create({
         position: 'absolute',
         top: 0,
     },
-    instructionText: {
-        color: 'white',
-        fontSize: 16,
-        marginTop: 20,
-        fontWeight: '800',
-    },
-    helperPill: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14, backgroundColor: 'rgba(6, 78, 59, 0.72)' },
+    helperPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14, backgroundColor: 'rgba(6, 78, 59, 0.72)' },
     helperText: { color: 'rgba(255,255,255,0.9)', fontSize: 12, fontWeight: '800' },
     controls: {
         position: 'absolute',

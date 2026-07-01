@@ -55,23 +55,23 @@ export default function ManualItemEntryModal({ visible, onClose, onAdd }: Manual
         <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
             <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
                 <View style={styles.header}>
-                    <Text style={[styles.title, { color: colors.text }]}>{t('home.addManualItem') || "Add Item Manually"}</Text>
+                    <Text style={[styles.title, { color: colors.text }]}>{t('home.addManualItem')}</Text>
                     <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
                         <Ionicons name="close" size={24} color={colors.text} />
                     </TouchableOpacity>
                 </View>
 
                 <ScrollView contentContainerStyle={styles.content}>
-                    <Text style={[styles.label, { color: colors.textSecondary }]}>{t('common.itemName') || "Item Name"}</Text>
+                    <Text style={[styles.label, { color: colors.textSecondary }]}>{t('common.itemName')}</Text>
                     <TextInput
                         style={[styles.input, { backgroundColor: colors.backgroundSecondary, color: colors.text, borderColor: colors.border }]}
-                        placeholder="e.g. Coca-Cola Bottle"
+                        placeholder={t('common.itemNameExample')}
                         placeholderTextColor={colors.textSecondary + '80'}
                         value={name}
                         onChangeText={setName}
                     />
 
-                    <Text style={[styles.label, { color: colors.textSecondary, marginTop: 20 }]}>{t('common.selectMaterial') || "Select Material"}</Text>
+                    <Text style={[styles.label, { color: colors.textSecondary, marginTop: 20 }]}>{t('common.selectMaterial')}</Text>
                     <View style={styles.materialGrid}>
                         {MATERIALS.map((m) => (
                             <TouchableOpacity
@@ -85,7 +85,7 @@ export default function ManualItemEntryModal({ visible, onClose, onAdd }: Manual
                             >
                                 <MaterialCommunityIcons name={m.icon as any} size={32} color={selectedMaterial === m.id ? colors.primary : colors.textSecondary} />
                                 <Text style={[styles.materialName, { color: selectedMaterial === m.id ? colors.primary : colors.text }]}>{m.name}</Text>
-                                <Text style={styles.pointsLabel}>+{m.points} pts</Text>
+                                <Text style={styles.pointsLabel}>{t('home.pointsEarnedShort').replace('{points}', m.points.toString())}</Text>
                             </TouchableOpacity>
                         ))}
                     </View>
@@ -97,7 +97,7 @@ export default function ManualItemEntryModal({ visible, onClose, onAdd }: Manual
                         onPress={handleAdd}
                         disabled={!name.trim()}
                     >
-                        <Text style={styles.addButtonText}>Add to Cart</Text>
+                        <Text style={styles.addButtonText}>{t('actions.addToCart')}</Text>
                     </TouchableOpacity>
                 </View>
             </SafeAreaView>

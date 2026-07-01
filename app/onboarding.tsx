@@ -3,6 +3,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useRouter } from "expo-router";
 import React, { useRef, useState } from "react";
 import { Dimensions, FlatList, Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Assets } from "../constants/Assets";
 import { useLanguage } from "../contexts/LanguageContext";
 import { useTheme } from "../contexts/ThemeContext";
@@ -12,6 +13,7 @@ const { width, height } = Dimensions.get("window");
 export default function OnboardingScreen() {
   const { colors } = useTheme();
   const { t } = useLanguage();
+  const insets = useSafeAreaInsets();
   const [currentIndex, setCurrentIndex] = useState(0);
 
   const slides = [
@@ -76,7 +78,7 @@ export default function OnboardingScreen() {
             <View style={[styles.imageContainer, { backgroundColor: colors.background }]}>
               <Image source={item.image} style={styles.image} resizeMode="contain" />
             </View>
-            <View style={[styles.textContainer, { backgroundColor: colors.onboardingAction }]}>
+            <View style={[styles.textContainer, { backgroundColor: colors.onboardingAction, paddingBottom: 24 + insets.bottom }]}>
               <Text style={styles.title}>{item.title}</Text>
               <Text style={styles.description}>{item.description}</Text>
             </View>
@@ -86,7 +88,7 @@ export default function OnboardingScreen() {
         viewabilityConfig={viewConfigRef.current}
       />
 
-      <View style={styles.bottomControls}>
+      <View style={[styles.bottomControls, { bottom: insets.bottom > 0 ? insets.bottom + 16 : 40 }]}>
         <TouchableOpacity
           onPress={handleSkip}
           disabled={currentIndex === slides.length - 1}

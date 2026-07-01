@@ -541,13 +541,11 @@ export default function ContributorPage() {
   const analyzeImage = async (base64: string, uri: string) => {
     setAnalyzing(true);
     try {
-      const labels = await import("../lib/vision").then(m => m.analyzeImage(base64));
-      const { mapLabelsToMaterial } = await import("../lib/materialMapper");
-      const result = mapLabelsToMaterial(labels);
+      const result = await import("../lib/vision").then(m => m.analyzeImage(base64));
 
       setScannedItem({
         imageUri: uri,
-        labels: labels,
+        labels: result.labels,
         material: result.material,
         points: result.points,
         co2: result.co2 ? `${result.co2}kg` : '0kg', // Dynamic CO2

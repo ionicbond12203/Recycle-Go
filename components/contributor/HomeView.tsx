@@ -171,7 +171,7 @@ export default function HomeView({ stats, userLocation, avatarUrl, recentTransac
                         <View style={styles.impactHeader}>
                             <View>
                                 <Text style={[styles.impactTitle, { color: isDark ? '#FFF' : '#047857' }]}>{t('home.environmentalImpact')}</Text>
-                                <Text style={{ color: isDark ? 'rgba(255,255,255,0.6)' : '#059669', fontSize: 11, fontWeight: '900' }}>LIFETIME CONTRIBUTION</Text>
+                                <Text style={{ color: isDark ? 'rgba(255,255,255,0.6)' : '#059669', fontSize: 11, fontWeight: '900' }}>{t('home.lifetimeContribution')}</Text>
                             </View>
                             <View style={[styles.periodBadge, { backgroundColor: isDark ? 'rgba(255,255,255,0.15)' : '#10B981', paddingVertical: 4 }]}>
                                 <Text style={[styles.periodText, { color: '#FFF', fontWeight: '900' }]}>{t('home.thisMonth')}</Text>
@@ -197,7 +197,7 @@ export default function HomeView({ stats, userLocation, avatarUrl, recentTransac
                             <View style={styles.impactItem}>
                                 <MaterialCommunityIcons name="recycle" size={20} color={isDark ? theme.primary : '#065F46'} style={{ marginBottom: 4 }} />
                                 <Text style={[styles.impactValue, { color: isDark ? '#FFF' : '#064E3B' }]}>{stats.recycled}</Text>
-                                <Text style={[styles.impactLabel, { color: isDark ? 'rgba(255,255,255,0.7)' : '#065F46' }]}>KG RECYCLED</Text>
+                                <Text style={[styles.impactLabel, { color: isDark ? 'rgba(255,255,255,0.7)' : '#065F46' }]}>{t('home.kgRecycledLabel')}</Text>
                             </View>
                         </View>
                     </View>
@@ -215,9 +215,9 @@ export default function HomeView({ stats, userLocation, avatarUrl, recentTransac
                             <MaterialCommunityIcons name={isNewUser ? "camera-plus" : "recycle"} size={28} color={theme.primary} />
                         </View>
                         <View style={{ flex: 1 }}>
-                            <Text style={styles.ctaTitle}>{isNewUser ? t('home.startFirstScan') : "Ready for another pickup?"}</Text>
+                            <Text style={styles.ctaTitle}>{isNewUser ? t('home.startFirstScan') : t('home.readyAnotherPickup')}</Text>
                             <Text style={styles.ctaDescription}>
-                                {isNewUser ? t('home.startFirstScanDesc') : "Scan or add recyclable items, then request a collector."}
+                                {isNewUser ? t('home.startFirstScanDesc') : t('home.readyAnotherPickupDesc')}
                             </Text>
                         </View>
                         <MaterialCommunityIcons name="chevron-right" size={24} color="#fff" />
@@ -227,24 +227,28 @@ export default function HomeView({ stats, userLocation, avatarUrl, recentTransac
                 <View style={styles.quickActionRow}>
                     <TouchableOpacity style={[styles.quickAction, { backgroundColor: theme.card, borderColor: theme.border, shadowColor: '#022C22' }]} onPress={onManualAdd}>
                         <MaterialCommunityIcons name="keyboard-outline" size={22} color={theme.primary} />
-                        <Text style={[styles.quickActionText, { color: theme.text }]}>Manual add</Text>
+                        <Text style={[styles.quickActionText, { color: theme.text }]}>{t('home.manualAdd')}</Text>
                     </TouchableOpacity>
                     <View style={[styles.quickAction, { backgroundColor: theme.card, borderColor: theme.border, shadowColor: '#022C22' }]}>
                         <MaterialCommunityIcons name={locationReady ? "map-marker-check" : "map-marker-alert"} size={22} color={locationReady ? theme.primary : "#F59E0B"} />
-                        <Text style={[styles.quickActionText, { color: theme.text }]}>{locationReady ? "Location ready" : "Location pending"}</Text>
+                        <Text style={[styles.quickActionText, { color: theme.text }]}>{locationReady ? t('home.locationReady') : t('home.locationPending')}</Text>
                     </View>
                 </View>
             </View>
 
             {/* --- RECYCLE NOW GRID --- */}
             <View style={[styles.sectionContainer, { marginTop: 32 }]}>
-                <View style={styles.sectionHeaderRow}>
-                    <View style={{ flex: 1 }}>
+                <View style={styles.sectionHeaderStack}>
+                    <View>
                         <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('home.recycleNow')}</Text>
-                        <Text style={[styles.sectionSubtitle, { color: theme.textSecondary }]}>Check accepted materials before sending a pickup request.</Text>
+                        <Text style={[styles.sectionSubtitle, { color: theme.textSecondary }]}>{t('home.recycleGuideDesc')}</Text>
                     </View>
-                    <TouchableOpacity onPress={onManualAdd}>
-                        <Text style={[styles.viewAllText, { color: theme.primary, textDecorationLine: 'underline' }]}>
+                    <TouchableOpacity
+                        onPress={onManualAdd}
+                        style={[styles.manualActionPill, { borderColor: theme.border, backgroundColor: theme.card }]}
+                    >
+                        <MaterialCommunityIcons name="keyboard-outline" size={16} color={theme.primary} />
+                        <Text style={[styles.viewAllText, { color: theme.primary }]}>
                             {t('home.cantScan')}
                         </Text>
                     </TouchableOpacity>
@@ -283,17 +287,17 @@ export default function HomeView({ stats, userLocation, avatarUrl, recentTransac
 
                 {recentTransactions && recentTransactions.length > 0 ? (
                     <View style={styles.activityList}>
-                        {recentTransactions.map((t, i) => (
-                            <TouchableOpacity key={i} style={[styles.activityCard, { backgroundColor: theme.card, borderColor: theme.border, shadowColor: '#022C22' }]} onPress={() => handleTransactionPress(t)}>
+                        {recentTransactions.map((transaction, i) => (
+                            <TouchableOpacity key={i} style={[styles.activityCard, { backgroundColor: theme.card, borderColor: theme.border, shadowColor: '#022C22' }]} onPress={() => handleTransactionPress(transaction)}>
                                 <View style={[styles.activityIconCircle, { backgroundColor: isDark ? 'rgba(74,222,128,0.2)' : '#ecfdf5' }]}>
                                     <MaterialCommunityIcons name="check-decagram" size={24} color={theme.primary} />
                                 </View>
                                 <View style={styles.activityContent}>
-                                    <Text style={[styles.activityTitle, { color: theme.text }]}>{t.weight_kg}kg Recycled</Text>
-                                    <Text style={[styles.activityTime, { color: theme.textSecondary }]}>{new Date(t.created_at).toLocaleString()}</Text>
+                                    <Text style={[styles.activityTitle, { color: theme.text }]}>{t('home.recycledActivityTitle').replace('{weight}', transaction.weight_kg)}</Text>
+                                    <Text style={[styles.activityTime, { color: theme.textSecondary }]}>{new Date(transaction.created_at).toLocaleString()}</Text>
                                 </View>
                                 <View style={[styles.activityBadge, { backgroundColor: isDark ? 'rgba(74,222,128,0.1)' : '#ecfdf5' }]}>
-                                    <Text style={[styles.activityPoints, { color: theme.primary }]}>+{Math.round(t.weight_kg * 10)} pts</Text>
+                                    <Text style={[styles.activityPoints, { color: theme.primary }]}>{t('home.pointsEarnedShort').replace('{points}', Math.round(transaction.weight_kg * 10).toString())}</Text>
                                 </View>
                             </TouchableOpacity>
                         ))}
@@ -303,9 +307,9 @@ export default function HomeView({ stats, userLocation, avatarUrl, recentTransac
                         <View style={[styles.emptyIconCircle, { backgroundColor: isDark ? 'rgba(74,222,128,0.18)' : '#ecfdf5' }]}>
                             <MaterialCommunityIcons name="history" size={28} color={theme.primary} />
                         </View>
-                        <Text style={[styles.emptyTitle, { color: theme.text }]}>No pickups yet</Text>
+                        <Text style={[styles.emptyTitle, { color: theme.text }]}>{t('home.noPickupsYet')}</Text>
                         <Text style={[styles.emptyDescription, { color: theme.textSecondary }]}>
-                            Your completed collections will appear here after a collector verifies the weight.
+                            {t('home.noPickupsDesc')}
                         </Text>
                     </View>
                 )}
@@ -336,7 +340,7 @@ export default function HomeView({ stats, userLocation, avatarUrl, recentTransac
                         </View>
                         <Text style={styles.tipMainTitle}>{t('tips.didYouKnow')}</Text>
                         <Text style={[styles.tipDescription, { color: "#FFF" }]}>
-                            {dailyTip ? dailyTip.tip : "Rinsing plastic containers before recycling prevents contamination and helps save energy in the processing cycle."}
+                            {dailyTip ? dailyTip.tip : t('home.defaultDailyTip')}
                         </Text>
                     </View>
                 </TouchableOpacity>
@@ -372,9 +376,11 @@ const styles = StyleSheet.create({
     sectionContainer: { paddingHorizontal: 24 },
     heroImpactContainer: { paddingHorizontal: 20, paddingVertical: 10 },
     sectionHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 20 },
+    sectionHeaderStack: { gap: 12, marginBottom: 20 },
     sectionTitle: { fontSize: 22, fontWeight: '900', letterSpacing: 0 },
     sectionSubtitle: { fontSize: 13, fontWeight: '600', marginTop: 4, lineHeight: 18 },
-    viewAllText: { fontSize: 13, fontWeight: '800' },
+    viewAllText: { flexShrink: 1, fontSize: 13, fontWeight: '800', lineHeight: 18 },
+    manualActionPill: { alignSelf: 'flex-start', maxWidth: '100%', minHeight: 38, borderRadius: 19, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 8 },
 
     // Impact Card
     impactCard: { borderRadius: 20, padding: 22, shadowOpacity: 0.14, shadowRadius: 14, elevation: 8, borderWidth: 1 },
@@ -394,7 +400,7 @@ const styles = StyleSheet.create({
     gridImageBox: { width: '100%', aspectRatio: 1, borderRadius: 16, justifyContent: 'center', alignItems: 'center', overflow: 'hidden', borderWidth: 1, shadowOpacity: 0.08, shadowRadius: 10, elevation: 4 },
     gridImage: { width: '100%', height: '100%', opacity: 1 },
     gridOverlay: { position: 'absolute', top: 8, right: 8, width: 26, height: 26, borderRadius: 13, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'center', alignItems: 'center' },
-    gridLabel: { fontSize: 12, fontWeight: '700' },
+    gridLabel: { fontSize: 12, fontWeight: '700', textAlign: 'center', lineHeight: 16 },
 
     // Activity List
     activityList: { gap: 12, marginTop: 8 },

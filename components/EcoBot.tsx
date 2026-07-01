@@ -6,6 +6,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
     ActivityIndicator,
     FlatList,
+    Keyboard,
     KeyboardAvoidingView,
     Linking,
     Modal,
@@ -18,6 +19,7 @@ import {
     View
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useLanguage } from '../contexts/LanguageContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { askEcoAgent, processVoiceCommand } from '../lib/gemini';
 
@@ -50,30 +52,30 @@ interface QuickAction {
 
 const CHAT_HISTORY_LIMIT = 30;
 
-const CONTRIBUTOR_SUGGESTIONS = [
-    'Can I recycle pizza boxes?',
-    'Open my scanner',
-    'How to earn more points?',
-    'Track my collector',
-    'Is electronic waste accepted?',
-    'How should I clean containers?'
+const getStorageKey = (isCollector: boolean, language: string) => `ecobot-chat-${isCollector ? 'collector' : 'contributor'}-${language}`;
+
+const getContributorSuggestions = (t: (key: string) => string) => [
+    t('ecobot.suggestions.recyclePizza'),
+    t('ecobot.suggestions.openScanner'),
+    t('ecobot.suggestions.earnMore'),
+    t('ecobot.suggestions.trackCollector'),
+    t('ecobot.suggestions.eWaste'),
+    t('ecobot.suggestions.cleanContainers')
 ];
 
-const COLLECTOR_SUGGESTIONS = [
-    'Optimize my route',
-    'Use green route',
-    'I have arrived',
-    'Show my earnings',
-    'What should I check before collection?',
-    'How do I verify weight?'
+const getCollectorSuggestions = (t: (key: string) => string) => [
+    t('ecobot.suggestions.optimizeRoute'),
+    t('ecobot.suggestions.greenRoute'),
+    t('ecobot.suggestions.arrived'),
+    t('ecobot.suggestions.earnings'),
+    t('ecobot.suggestions.beforeCollection'),
+    t('ecobot.suggestions.verifyWeight')
 ];
 
-const getStorageKey = (isCollector: boolean) => `ecobot-chat-${isCollector ? 'collector' : 'contributor'}`;
-
-const getWelcomeMessage = (isCollector: boolean) => (
+const getWelcomeMessage = (isCollector: boolean, t: (key: string) => string) => (
     isCollector
-        ? "Hi, I'm your Recycle Go assistant. I can help with route mode, arrival steps, weight verification, and collection questions."
-        : "Hi, I'm your Recycle Go assistant. Ask me what is recyclable, how to prepare items, or tell me to open the scanner."
+        ? t('ecobot.welcomeCollector')
+        : t('ecobot.welcomeContributor')
 );
 
 const sanitizeAgentReply = (reply: string) => (
@@ -133,11 +135,13 @@ const styles = StyleSheet.create({
 const ChatHeader = React.memo(({
     colors,
     isCollector,
+    t,
     onClearChat,
     onClose
 }: {
     colors: any;
     isCollector: boolean;
+    t: (key: string) => string;
     onClearChat: () => void;
     onClose: () => void;
 }) => (
@@ -151,11 +155,11 @@ const ChatHeader = React.memo(({
                 <Text style={[styles.title, { color: colors.text }]}>EcoBot</Text>
                 <View style={[styles.roleBadge, { backgroundColor: colors.backgroundSecondary }]}>
                     <Text style={[styles.roleBadgeText, { color: colors.primary }]}>
-                        {isCollector ? 'COLLECTOR' : 'CONTRIBUTOR'}
+                        {(isCollector ? t('auth.roles.collector') : t('auth.roles.contributor')).toUpperCase()}
                     </Text>
                 </View>
             </View>
-            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>Recycle Go assistant - Gemini</Text>
+            <Text style={[styles.subtitle, { color: colors.textSecondary }]}>{t('ecobot.subtitle')}</Text>
         </View>
 
         <View style={styles.headerActions}>
@@ -170,7 +174,7 @@ const ChatHeader = React.memo(({
 ));
 ChatHeader.displayName = 'ChatHeader';
 
-const MessageBubble = React.memo(({ item, colors }: { item: Message; colors: any }) => (
+const MessageBubble = React.memo(({ item, colors, t }: { item: Message; colors: any; t: (key: string) => string }) => (
     <View style={styles.bubbleWrapper}>
         <View style={[
             styles.bubble,
@@ -181,7 +185,7 @@ const MessageBubble = React.memo(({ item, colors }: { item: Message; colors: any
             {item.sender === 'bot' && item.text.length === 0 ? (
                 <View style={styles.typingRow}>
                     <ActivityIndicator size="small" color={colors.primary} />
-                    <Text style={[styles.typingText, { color: colors.textSecondary }]}>Thinking</Text>
+                    <Text style={[styles.typingText, { color: colors.textSecondary }]}>{t('ecobot.thinking')}</Text>
                 </View>
             ) : (
                 <Text style={[
@@ -228,17 +232,21 @@ export default function EcoBot({
     initialMessage
 }: EcoBotProps) {
     const { colors } = useTheme();
+    const { t, language } = useLanguage();
     const insets = useSafeAreaInsets();
     const isCollector = !!(onOptimizeRoute || onMarkArrived);
-    const storageKey = getStorageKey(isCollector);
+    const storageKey = getStorageKey(isCollector, language);
 
     const [messages, setMessages] = useState<Message[]>([]);
     const [inputText, setInputText] = useState('');
     const [suggestions, setSuggestions] = useState<string[]>([]);
     const [isStreaming, setIsStreaming] = useState(false);
     const [isRecording, setIsRecording] = useState(false);
+    const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+    const [keyboardResetKey, setKeyboardResetKey] = useState(0);
 
     const flatListRef = useRef<FlatList<Message>>(null);
+    const inputRef = useRef<TextInput>(null);
     const hasHydratedRef = useRef(false);
     const liveClient = useRef<any>(null);
 
@@ -265,18 +273,18 @@ export default function EcoBot({
     const quickActions: QuickAction[] = useMemo(() => (
         isCollector
             ? [
-                { label: 'Fast route', prompt: 'Optimize my route for fastest pickup sequence.', icon: 'navigate-outline', localAction: 'fastRoute' },
-                { label: 'Green route', prompt: 'Optimize my route using green eco mode.', icon: 'leaf-outline', localAction: 'greenRoute' },
-                { label: 'Arrived', prompt: 'I have arrived at the pickup location.', icon: 'checkmark-circle-outline', localAction: 'arrived' },
-                { label: 'Weight help', prompt: 'How do I verify weight during collection?', icon: 'scale-outline' }
+                { label: t('ecobot.quick.fastRoute'), prompt: t('ecobot.prompts.fastRoute'), icon: 'navigate-outline', localAction: 'fastRoute' },
+                { label: t('ecobot.quick.greenRoute'), prompt: t('ecobot.prompts.greenRoute'), icon: 'leaf-outline', localAction: 'greenRoute' },
+                { label: t('ecobot.quick.arrived'), prompt: t('ecobot.prompts.arrived'), icon: 'checkmark-circle-outline', localAction: 'arrived' },
+                { label: t('ecobot.quick.weightHelp'), prompt: t('ecobot.prompts.weightHelp'), icon: 'scale-outline' }
             ]
             : [
-                { label: 'Scan item', prompt: 'Open my scanner so I can scan a recyclable item.', icon: 'camera-outline', localAction: 'scan' },
-                { label: 'Cart', prompt: 'Open my cart and explain what happens before pickup.', icon: 'cart-outline', localAction: 'cart' },
-                { label: 'Prepare items', prompt: 'How should I prepare bottles, cans, and paper before collection?', icon: 'water-outline' },
-                { label: 'Track pickup', prompt: 'Track my collector and explain the pickup status.', icon: 'map-outline', localAction: 'track' }
+                { label: t('ecobot.quick.scanItem'), prompt: t('ecobot.prompts.scanItem'), icon: 'camera-outline', localAction: 'scan' },
+                { label: t('ecobot.quick.cart'), prompt: t('ecobot.prompts.cart'), icon: 'cart-outline', localAction: 'cart' },
+                { label: t('ecobot.quick.prepareItems'), prompt: t('ecobot.prompts.prepareItems'), icon: 'water-outline' },
+                { label: t('ecobot.quick.trackPickup'), prompt: t('ecobot.prompts.trackPickup'), icon: 'map-outline', localAction: 'track' }
             ]
-    ), [isCollector]);
+    ), [isCollector, t]);
 
     const triggerActionsFromReply = (reply: string) => {
         if (reply.includes('[ACTION_SCAN]') && onScan) {
@@ -297,9 +305,9 @@ export default function EcoBot({
     };
 
     const resetChat = async () => {
-        const welcome: Message = { id: Date.now().toString(), text: getWelcomeMessage(isCollector), sender: 'bot' };
+        const welcome: Message = { id: Date.now().toString(), text: getWelcomeMessage(isCollector, t), sender: 'bot' };
         setMessages([welcome]);
-        setSuggestions((isCollector ? COLLECTOR_SUGGESTIONS : CONTRIBUTOR_SUGGESTIONS).slice(0, 3));
+        setSuggestions((isCollector ? getCollectorSuggestions(t) : getContributorSuggestions(t)).slice(0, 3));
         await AsyncStorage.setItem(storageKey, JSON.stringify([welcome]));
     };
 
@@ -308,32 +316,32 @@ export default function EcoBot({
 
         if (action === 'scan' && onScan) {
             setTimeout(onScan, 500);
-            return "Opening the scanner. Take a clear photo of one recyclable item.";
+            return t('ecobot.localReplies.scan');
         }
 
         if (action === 'cart' && onOpenCart) {
             setTimeout(onOpenCart, 500);
-            return "Opening your cart. Review items before requesting collection.";
+            return t('ecobot.localReplies.cart');
         }
 
         if (action === 'track' && onTrack) {
             setTimeout(onTrack, 500);
-            return "Opening pickup tracking so you can follow the collector status.";
+            return t('ecobot.localReplies.track');
         }
 
         if (action === 'fastRoute' && onOptimizeRoute) {
             setTimeout(() => onOptimizeRoute('standard'), 500);
-            return "Fast route selected. I will optimize the pickup sequence for speed.";
+            return t('ecobot.localReplies.fastRoute');
         }
 
         if (action === 'greenRoute' && onOptimizeRoute) {
             setTimeout(() => onOptimizeRoute('green'), 500);
-            return "Green route selected. I will optimize the route for lower travel impact.";
+            return t('ecobot.localReplies.greenRoute');
         }
 
         if (action === 'arrived' && onMarkArrived) {
             setTimeout(onMarkArrived, 500);
-            return "Marking you as arrived. Continue with collection and weight verification.";
+            return t('ecobot.localReplies.arrived');
         }
 
         return false;
@@ -375,10 +383,12 @@ export default function EcoBot({
                 liveClient.current = null;
             }
             hasHydratedRef.current = false;
+            setIsKeyboardVisible(false);
+            setKeyboardResetKey((key) => key + 1);
             return;
         }
 
-        const baseSuggestions = isCollector ? COLLECTOR_SUGGESTIONS : CONTRIBUTOR_SUGGESTIONS;
+        const baseSuggestions = isCollector ? getCollectorSuggestions(t) : getContributorSuggestions(t);
         setSuggestions([...baseSuggestions].sort(() => 0.5 - Math.random()).slice(0, 3));
 
         const hydrateMessages = async () => {
@@ -395,11 +405,11 @@ export default function EcoBot({
                 if (Array.isArray(parsed) && parsed.length > 0) {
                     setMessages(parsed.slice(-CHAT_HISTORY_LIMIT));
                 } else {
-                    setMessages([{ id: Date.now().toString(), text: getWelcomeMessage(isCollector), sender: 'bot' }]);
+                    setMessages([{ id: Date.now().toString(), text: getWelcomeMessage(isCollector, t), sender: 'bot' }]);
                 }
             } catch (error) {
                 console.warn('Failed to load EcoBot history', error);
-                setMessages([{ id: Date.now().toString(), text: getWelcomeMessage(isCollector), sender: 'bot' }]);
+                setMessages([{ id: Date.now().toString(), text: getWelcomeMessage(isCollector, t), sender: 'bot' }]);
             } finally {
                 hasHydratedRef.current = true;
             }
@@ -412,7 +422,25 @@ export default function EcoBot({
         }).catch((error) => {
             console.warn('Gemini Live warmup skipped', error);
         });
-    }, [visible, initialMessage, isCollector, storageKey]);
+    }, [visible, initialMessage, isCollector, storageKey, t]);
+
+    useEffect(() => {
+        if (Platform.OS !== 'android') return;
+
+        const showSubscription = Keyboard.addListener('keyboardDidShow', () => {
+            setIsKeyboardVisible(true);
+        });
+        const hideSubscription = Keyboard.addListener('keyboardDidHide', () => {
+            inputRef.current?.blur();
+            setIsKeyboardVisible(false);
+            setKeyboardResetKey((key) => key + 1);
+        });
+
+        return () => {
+            showSubscription.remove();
+            hideSubscription.remove();
+        };
+    }, []);
 
     useEffect(() => {
         if (!visible || !hasHydratedRef.current || messages.length === 0) return;
@@ -432,19 +460,19 @@ export default function EcoBot({
                 if (!uri) return;
 
                 const botMsgId = Date.now().toString();
-                setMessages(prev => [...prev, { id: botMsgId, text: 'Processing voice command...', sender: 'bot' }]);
+                setMessages(prev => [...prev, { id: botMsgId, text: t('ecobot.processingVoice'), sender: 'bot' }]);
 
                 const base64 = await FileSystem.readAsStringAsync(uri, { encoding: 'base64' as any });
                 const responseStr = await processVoiceCommand(base64, Platform.OS === 'ios' ? 'audio/wav' : 'audio/mp4');
                 const result = JSON.parse(responseStr);
 
-                let finalText = "Sorry, I couldn't understand that.";
+                let finalText = t('ecobot.voiceUnderstandFailed');
 
                 if (result.error) {
                     if (result.code === 429) {
-                        finalText = `AI is busy. Please wait ${result.retryAfter || 10} seconds before the next command.`;
+                        finalText = t('ecobot.aiBusy').replace('{seconds}', String(result.retryAfter || 10));
                     } else {
-                        finalText = `Oops. ${result.message || "I'm having trouble connecting."}`;
+                        finalText = t('ecobot.oops').replace('{message}', result.message || t('ecobot.connectionTrouble'));
                     }
                 } else if (result.action || result.responseMsg) {
                     finalText = result.responseMsg || `Triggered: ${result.action}`;
@@ -462,7 +490,7 @@ export default function EcoBot({
             } else {
                 const permission = await requestRecordingPermissionsAsync();
                 if (!permission.granted) {
-                    setMessages(prev => [...prev, { id: Date.now().toString(), text: 'Microphone permission is needed for voice commands.', sender: 'bot' }]);
+                    setMessages(prev => [...prev, { id: Date.now().toString(), text: t('ecobot.microphonePermission'), sender: 'bot' }]);
                     return;
                 }
 
@@ -474,7 +502,7 @@ export default function EcoBot({
         } catch (err) {
             console.error('Voice record failed', err);
             setIsRecording(false);
-            setMessages(prev => [...prev, { id: Date.now().toString(), text: 'Voice command failed. Please try typing your request instead.', sender: 'bot' }]);
+            setMessages(prev => [...prev, { id: Date.now().toString(), text: t('ecobot.voiceCommandFailed'), sender: 'bot' }]);
         }
     };
 
@@ -513,8 +541,8 @@ export default function EcoBot({
             triggerActionsFromReply(finalReply);
 
             const cleanFinal = isAiServiceLimitReply(finalReply)
-                ? 'The AI assistant is busy right now. App shortcuts like scanner, cart, tracking, and route actions still work. Please try the question again in a few seconds.'
-                : sanitizeAgentReply(finalReply) || 'Done.';
+                ? t('ecobot.aiAssistantBusy')
+                : sanitizeAgentReply(finalReply) || t('ecobot.done');
             setMessages(prev =>
                 prev.map(m =>
                     m.id === botMsgId
@@ -527,7 +555,7 @@ export default function EcoBot({
             setMessages(prev =>
                 prev.map(m =>
                     m.id === botMsgId
-                        ? { ...m, text: "Sorry, I'm having trouble connecting to the assistant." }
+                        ? { ...m, text: t('ecobot.assistantConnectionTrouble') }
                         : m
                 )
             );
@@ -542,17 +570,21 @@ export default function EcoBot({
                 <ChatHeader
                     colors={colors}
                     isCollector={isCollector}
+                    t={t}
                     onClearChat={resetChat}
                     onClose={onClose}
                 />
 
                 <KeyboardAvoidingView
+                    key={Platform.OS === 'android' ? `android-keyboard-${keyboardResetKey}` : 'ios-keyboard'}
                     style={{ flex: 1 }}
-                    behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+                    behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                    enabled={Platform.OS === 'ios' || isKeyboardVisible}
+                    keyboardVerticalOffset={0}
                 >
                     <View style={[styles.quickPanel, { backgroundColor: colors.card, borderColor: colors.border }]}>
                         <Text style={[styles.quickTitle, { color: colors.textSecondary }]}>
-                            {isCollector ? 'Collector commands' : 'Helpful shortcuts'}
+                            {isCollector ? t('ecobot.collectorCommands') : t('ecobot.helpfulShortcuts')}
                         </Text>
                         <View style={styles.quickGrid}>
                             {quickActions.map(action => (
@@ -576,7 +608,7 @@ export default function EcoBot({
                         contentContainerStyle={styles.listContent}
                         style={{ flex: 1 }}
                         onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
-                        renderItem={({ item }) => <MessageBubble item={item} colors={colors} />}
+                        renderItem={({ item }) => <MessageBubble item={item} colors={colors} t={t} />}
                         removeClippedSubviews={false}
                     />
 
@@ -600,10 +632,11 @@ export default function EcoBot({
 
                     <View style={[styles.inputContainer, { paddingBottom: Math.max(insets.bottom, 5), backgroundColor: colors.card, borderTopColor: colors.border }]}>
                         <TextInput
+                            ref={inputRef}
                             style={[styles.input, { backgroundColor: colors.backgroundSecondary, color: colors.text }]}
                             value={inputText}
                             onChangeText={setInputText}
-                            placeholder={isCollector ? 'Ask about route, arrival, or weight...' : "Ask e.g. 'Is foil recyclable?'"}
+                            placeholder={isCollector ? t('ecobot.collectorPlaceholder') : t('ecobot.contributorPlaceholder')}
                             placeholderTextColor={colors.textTertiary}
                             onSubmitEditing={() => handleSend()}
                             editable={!isStreaming}

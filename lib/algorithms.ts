@@ -11,6 +11,8 @@ export interface RouteMetrics {
     duration: number; // seconds
     elevationGain: number; // meters
     energyScore: number; // Custom unit for comparison
+    standardEnergy?: number; // The baseline standard mode energy score for comparison
+    mode?: 'standard' | 'green';
 }
 
 /**
@@ -110,6 +112,105 @@ export function calculateEnergyCost(dist: number, time: number, elev1: number, e
  * Solves TSP using real road matrix.
  * Mode: 'standard' (Distance) or 'green' (Energy)
  */
+/**
+ * Exact TSP Solver (Globally Optimal)
+ * Explores all permutations via backtracking. Used for small routes (<= 9 points).
+ */
+export function solveExactTSP(
+    matrix: any,
+    elevations: Record<string, number>,
+    allPoints: Point[],
+    mode: 'standard' | 'green'
+): { pathIdx: number[], totalDist: number, totalDur: number, totalElevGain: number, totalEnergy: number } {
+    const n = allPoints.length;
+    let bestPath: number[] = [];
+    let bestCost = Infinity;
+    let bestDist = 0;
+    let bestDur = 0;
+    let bestElevGain = 0;
+    let bestEnergy = 0;
+
+    function permute(
+        path: number[],
+        unvisited: Set<number>,
+        currentDist: number,
+        currentDur: number,
+        currentElevGain: number,
+        currentEnergy: number
+    ) {
+        if (unvisited.size === 0) {
+            // Compare cost based on mode
+            const costToCheck = mode === 'green' ? currentEnergy : currentDist;
+            if (costToCheck < bestCost) {
+                bestCost = costToCheck;
+                bestPath = [...path];
+                bestDist = currentDist;
+                bestDur = currentDur;
+                bestElevGain = currentElevGain;
+                bestEnergy = currentEnergy;
+            }
+            return;
+        }
+
+        const currentIdx = path[path.length - 1];
+        const nextCandidates = [...unvisited];
+
+        for (const next of nextCandidates) {
+            const element = matrix.rows[currentIdx]?.elements?.[next];
+            if (!element || element.status !== 'OK' || !element.distance || !element.duration) {
+                continue;
+            }
+
+            const d = element.distance.value;
+            const t = element.duration.value;
+
+            const e1 = elevations[allPoints[currentIdx].id];
+            const e2 = elevations[allPoints[next].id];
+            const elevGain = (e1 !== undefined && e2 !== undefined) ? Math.max(0, e2 - e1) : 0;
+            const stepEnergy = calculateEnergyCost(d, t, e1 || 20, e2 || 20);
+
+            unvisited.delete(next);
+            path.push(next);
+
+            permute(
+                path,
+                unvisited,
+                currentDist + d,
+                currentDur + t,
+                currentElevGain + elevGain,
+                currentEnergy + stepEnergy
+            );
+
+            path.pop();
+            unvisited.add(next);
+        }
+    }
+
+    const unvisited = new Set<number>();
+    for (let i = 1; i < n; i++) {
+        unvisited.add(i);
+    }
+
+    permute([0], unvisited, 0, 0, 0, 0);
+
+    // If no valid path found, fallback to sequential order
+    if (bestPath.length === 0) {
+        bestPath = [...Array(n).keys()];
+    }
+
+    return {
+        pathIdx: bestPath,
+        totalDist: bestDist,
+        totalDur: bestDur,
+        totalElevGain: bestElevGain,
+        totalEnergy: bestEnergy
+    };
+}
+
+/**
+ * Solves TSP using real road matrix.
+ * Mode: 'standard' (Distance) or 'green' (Energy)
+ */
 export async function solveRealTSP(
     start: Point,
     destinations: Point[],
@@ -143,74 +244,103 @@ export async function solveRealTSP(
     }
 
     const elevStart = Date.now();
-    const elevations = mode === 'green' ? await fetchElevations(allPoints, apiKey) : {};
+    // Always fetch elevations to allow actual comparison in metrics calculation
+    const elevations = await fetchElevations(allPoints, apiKey);
     const elevTime = Date.now() - elevStart;
 
     const solveStart = Date.now();
 
     const n = allPoints.length;
-    const unvisited = [...Array(n).keys()].slice(1);
-    let currentIdx = 0;
-    const pathIdx = [0];
-
+    let pathIdx: number[] = [];
     let totalDist = 0;
     let totalDur = 0;
     let totalElevGain = 0;
     let totalEnergy = 0;
 
-    while (unvisited.length > 0) {
-        let bestNext = -1;
-        let bestCost = Infinity;
+    // Use exact brute force search for smaller queues (<= 9 points) to guarantee global optimality.
+    // Use greedy Nearest Neighbor fallback for larger queues to avoid UI thread lag.
+    if (n <= 9) {
+        console.log(`[ALGO-DEBUG] Solving TSP exactly using Brute Force for ${n} points...`);
+        const exactResult = solveExactTSP(matrix, elevations, allPoints, mode);
+        pathIdx = exactResult.pathIdx;
+        totalDist = exactResult.totalDist;
+        totalDur = exactResult.totalDur;
+        totalElevGain = exactResult.totalElevGain;
+        totalEnergy = exactResult.totalEnergy;
+    } else {
+        console.log(`[ALGO-DEBUG] Solving TSP using Nearest Neighbor fallback for ${n} points...`);
+        const unvisited = [...Array(n).keys()].slice(1);
+        let currentIdx = 0;
+        pathIdx.push(0);
 
-        for (const next of unvisited) {
-            const element = matrix.rows[currentIdx]?.elements?.[next];
-            
-            // Skip pairs where Google couldn't find a route
-            if (!element || element.status !== 'OK' || !element.distance || !element.duration) {
-                console.warn(`[ALGO-DEBUG] Skipping unreachable pair: ${currentIdx} -> ${next} (status: ${element?.status})`);
-                continue;
+        while (unvisited.length > 0) {
+            let bestNext = -1;
+            let bestCost = Infinity;
+
+            for (const next of unvisited) {
+                const element = matrix.rows[currentIdx]?.elements?.[next];
+                if (!element || element.status !== 'OK' || !element.distance || !element.duration) {
+                    continue;
+                }
+
+                const d = element.distance.value;
+                const t = element.duration.value;
+
+                let cost = d;
+                if (mode === 'green') {
+                    const e1 = elevations[allPoints[currentIdx].id];
+                    const e2 = elevations[allPoints[next].id];
+                    cost = calculateEnergyCost(d, t, e1, e2);
+                }
+
+                if (cost < bestCost) {
+                    bestCost = cost;
+                    bestNext = next;
+                }
             }
 
-            const d = element.distance.value;
-            const t = element.duration.value;
-
-            let cost = d; // Default for Standard
-            if (mode === 'green') {
-                const e1 = elevations[allPoints[currentIdx].id];
-                const e2 = elevations[allPoints[next].id];
-                cost = calculateEnergyCost(d, t, e1, e2);
+            if (bestNext === -1) {
+                console.warn(`[ALGO-DEBUG] No reachable point from index ${currentIdx}, stopping NN search`);
+                break;
             }
 
-            if (cost < bestCost) {
-                bestCost = cost;
-                bestNext = next;
-            }
-        }
+            const chosenElement = matrix.rows[currentIdx].elements[bestNext];
+            totalDist += chosenElement.distance.value;
+            totalDur += chosenElement.duration.value;
 
-        // If no reachable next point found, break to avoid infinite loop
-        if (bestNext === -1) {
-            console.warn(`[ALGO-DEBUG] No reachable point from index ${currentIdx}, stopping TSP with ${unvisited.length} unvisited`);
-            break;
-        }
-
-        const chosenElement = matrix.rows[currentIdx].elements[bestNext];
-        totalDist += chosenElement.distance.value;
-        totalDur += chosenElement.duration.value;
-
-        if (mode === 'green') {
             const e1 = elevations[allPoints[currentIdx].id];
             const e2 = elevations[allPoints[bestNext].id];
-            totalElevGain += Math.max(0, e2 - e1);
-            totalEnergy += bestCost;
-        }
+            if (e1 !== undefined && e2 !== undefined) {
+                totalElevGain += Math.max(0, e2 - e1);
+            }
 
-        pathIdx.push(bestNext);
-        unvisited.splice(unvisited.indexOf(bestNext), 1);
-        currentIdx = bestNext;
+            const stepEnergy = calculateEnergyCost(
+                chosenElement.distance.value,
+                chosenElement.duration.value,
+                e1 || 20,
+                e2 || 20
+            );
+            totalEnergy += stepEnergy;
+
+            pathIdx.push(bestNext);
+            unvisited.splice(unvisited.indexOf(bestNext), 1);
+            currentIdx = bestNext;
+        }
     }
 
     const solveTime = Date.now() - solveStart;
     const totalTime = Date.now() - benchmarkStart;
+
+    // Run standard mode solve in the background to calculate its energy cost as the baseline for comparison
+    let standardEnergy = totalEnergy;
+    if (mode === 'green' && destinations.length > 0) {
+        try {
+            const standardResult = await solveRealTSP(start, destinations, apiKey, 'standard');
+            standardEnergy = standardResult.metrics.energyScore;
+        } catch (e) {
+            console.error("Failed to run standard TSP for comparison:", e);
+        }
+    }
 
     // ======= FYP BENCHMARK: Log Results =======
     console.log('\n========================================');
@@ -220,7 +350,7 @@ export async function solveRealTSP(
     console.log(`Points:            ${destinations.length} destinations`);
     console.log('--- Timing ---');
     console.log(`Matrix API Time:   ${matrixTime} ms`);
-    console.log(`Elevation API:     ${mode === 'green' ? elevTime + ' ms' : 'N/A (Standard mode)'}`);
+    console.log(`Elevation API:     ${elevTime} ms`);
     console.log(`TSP Solve Time:    ${solveTime} ms`);
     console.log(`TOTAL Time:        ${totalTime} ms`);
     console.log('--- Metrics ---');
@@ -238,8 +368,9 @@ export async function solveRealTSP(
             distance: totalDist,
             duration: totalDur,
             elevationGain: totalElevGain,
-            energyScore: totalEnergy || totalDist // Fallback to distance for store
+            energyScore: totalEnergy,
+            standardEnergy: standardEnergy,
+            mode
         }
     };
 }
-

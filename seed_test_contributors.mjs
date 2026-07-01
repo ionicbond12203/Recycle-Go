@@ -55,6 +55,16 @@ const SCENARIO_B = [
     { id: `${TEST_PREFIX}b15`, latitude: 2.2900, longitude: 102.2850, name: 'Test Point B15 - Krubong' },
 ];
 
+// Scenario C: 5 points spread across different hills/valleys (Multi-Hill Region)
+// Center: 3.186191°N, 101.770358°E (Giant Bukit Antarabangsa)
+const SCENARIO_C = [
+    { id: `${TEST_PREFIX}c1`, latitude: 3.1810, longitude: 101.7650, name: 'Test Point C1 - Bukit Antarabangsa Hill' },
+    { id: `${TEST_PREFIX}c2`, latitude: 3.1610, longitude: 101.7560, name: 'Test Point C2 - Ukay Heights Hill' },
+    { id: `${TEST_PREFIX}c3`, latitude: 3.1950, longitude: 101.7450, name: 'Test Point C3 - Wangsa Maju Valley (Flat)' },
+    { id: `${TEST_PREFIX}c4`, latitude: 3.2100, longitude: 101.7550, name: 'Test Point C4 - Melawati Hill' },
+    { id: `${TEST_PREFIX}c5`, latitude: 3.2050, longitude: 101.7580, name: 'Test Point C5 - Zooview Slope' },
+];
+
 // ============================================================
 // Supabase REST API Helper
 // ============================================================
@@ -174,13 +184,23 @@ switch (command) {
         console.log('\n[ALGO-BENCHMARK] logs will appear in Metro/Logcat.\n');
         break;
 
+    case 'scenario_c':
+        await seedContributors(SCENARIO_C);
+        console.log('Now open your Collector app (GPS spoofed near Bukit Antarabangsa) and press "Search".');
+        console.log('You should see 5 contributors on the hill.');
+        console.log('Add all 5 to queue, then press "Start Route".');
+        console.log('Switch between Standard/Green mode to see real terrain path optimization.');
+        console.log('\n[ALGO-BENCHMARK] logs will appear in Metro/Logcat.\n');
+        break;
+
     case 'cleanup':
         await cleanup();
         break;
 
     default:
         console.log('Usage:');
-        console.log('  node seed_test_contributors.mjs scenario_a     (5 points)');
-        console.log('  node seed_test_contributors.mjs scenario_b     (15 points)');
+        console.log('  node seed_test_contributors.mjs scenario_a     (5 points - Ayer Keroh flat)');
+        console.log('  node seed_test_contributors.mjs scenario_b     (15 points - Ayer Keroh flat)');
+        console.log('  node seed_test_contributors.mjs scenario_c     (5 points - Bukit Antarabangsa hills)');
         console.log('  node seed_test_contributors.mjs cleanup        (remove test data)');
 }

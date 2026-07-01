@@ -6,7 +6,7 @@ import type { AlgorithmMode, Coordinate } from '../../types/collector';
 
 interface UseCollectorNavigationOptions {
   activeQueue: Job[];
-  region: Coordinate;
+  getCurrentLocation: () => Coordinate;
   googleMapsApiKey: string;
   setActiveQueue: Dispatch<SetStateAction<Job[]>>;
   setRouteMetrics: Dispatch<SetStateAction<RouteMetrics | null>>;
@@ -15,7 +15,7 @@ interface UseCollectorNavigationOptions {
 
 export function useCollectorNavigation({
   activeQueue,
-  region,
+  getCurrentLocation,
   googleMapsApiKey,
   setActiveQueue,
   setRouteMetrics,
@@ -61,7 +61,8 @@ export function useCollectorNavigation({
   const reoptimizeRoute = async (mode: AlgorithmMode) => {
     if (activeQueue.length < 2) return;
 
-    const startPoint: Point = { id: 'start', latitude: region.latitude, longitude: region.longitude };
+    const currentLocation = getCurrentLocation();
+    const startPoint: Point = { id: 'start', latitude: currentLocation.latitude, longitude: currentLocation.longitude };
     try {
       const result = await solveRealTSP(startPoint, activeQueue, googleMapsApiKey, mode);
       const optimizedJobs = result.path.slice(1).map((p: Point) =>

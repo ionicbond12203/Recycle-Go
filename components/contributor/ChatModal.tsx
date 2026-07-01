@@ -1,7 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useRef, useState } from "react";
-import { FlatList, KeyboardAvoidingView, Modal, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { FlatList, Keyboard, KeyboardAvoidingView, Modal, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useLanguage } from "../../contexts/LanguageContext";
 import { useTheme } from "../../contexts/ThemeContext";
 import { ChatMessage } from "../../types";
 
@@ -15,14 +16,44 @@ interface ChatModalProps {
 
 export default function ChatModal({ visible, onClose, messages, currentUserId, onSendMessage }: ChatModalProps) {
     const { colors } = useTheme();
+    const { t } = useLanguage();
+    const insets = useSafeAreaInsets();
     const [inputText, setInputText] = useState("");
+    const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+    const [keyboardResetKey, setKeyboardResetKey] = useState(0);
     const flatListRef = useRef<FlatList>(null);
+    const inputRef = useRef<TextInput>(null);
 
     useEffect(() => {
         if (visible && messages.length > 0) {
             setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
         }
     }, [messages, visible]);
+
+    useEffect(() => {
+        if (!visible) {
+            setIsKeyboardVisible(false);
+            setKeyboardResetKey((key) => key + 1);
+        }
+    }, [visible]);
+
+    useEffect(() => {
+        if (Platform.OS !== "android") return;
+
+        const showSubscription = Keyboard.addListener("keyboardDidShow", () => {
+            setIsKeyboardVisible(true);
+        });
+        const hideSubscription = Keyboard.addListener("keyboardDidHide", () => {
+            inputRef.current?.blur();
+            setIsKeyboardVisible(false);
+            setKeyboardResetKey((key) => key + 1);
+        });
+
+        return () => {
+            showSubscription.remove();
+            hideSubscription.remove();
+        };
+    }, []);
 
     const handleSend = () => {
         if (!inputText.trim()) return;
@@ -34,12 +65,14 @@ export default function ChatModal({ visible, onClose, messages, currentUserId, o
         <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
             <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
                 <KeyboardAvoidingView
+                    key={Platform.OS === "android" ? `android-keyboard-${keyboardResetKey}` : "ios-keyboard"}
                     style={{ flex: 1 }}
                     behavior={Platform.OS === "ios" ? "padding" : "height"}
+                    enabled={Platform.OS === "ios" || isKeyboardVisible}
                     keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 0}
                 >
                     <View style={[styles.chatHeader, { borderBottomColor: colors.border, backgroundColor: colors.background }]}>
-                        <Text style={[styles.chatTitle, { color: colors.text }]}>Chat with Driver</Text>
+                        <Text style={[styles.chatTitle, { color: colors.text }]}>{t('chat.title')}</Text>
                         <TouchableOpacity style={styles.closeChatBtn} onPress={onClose}>
                             <Ionicons name="close" size={28} color={colors.text} />
                         </TouchableOpacity>
@@ -65,12 +98,13 @@ export default function ChatModal({ visible, onClose, messages, currentUserId, o
                         }}
                     />
 
-                    <View style={[styles.chatInputContainer, { backgroundColor: colors.background, borderTopColor: colors.border }]}>
+                    <View style={[styles.chatInputContainer, { paddingBottom: Math.max(insets.bottom, 15), backgroundColor: colors.background, borderTopColor: colors.border }]}>
                         <TextInput
+                            ref={inputRef}
                             style={[styles.chatInput, { backgroundColor: colors.backgroundSecondary, color: colors.text }]}
                             value={inputText}
                             onChangeText={setInputText}
-                            placeholder="Type a message..."
+                            placeholder={t('chat.placeholder')}
                             placeholderTextColor={colors.textTertiary}
                         />
                         <TouchableOpacity style={[styles.sendBtn, { backgroundColor: colors.primary }]} onPress={handleSend}>

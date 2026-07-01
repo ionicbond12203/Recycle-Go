@@ -53,6 +53,8 @@ export default function CollectorRequestPopup({
   onAcceptJob,
   onDeclineJob,
 }: CollectorRequestPopupProps) {
+  const routeStopCount = activeQueue.length + (activeQueue.some((job: Job) => job.id === activeJob.id) ? 0 : 1);
+
   return (
     <View style={[
       styles.requestCard,
@@ -76,7 +78,7 @@ export default function CollectorRequestPopup({
           </Text>
         </View>
         <View style={[styles.queueBadge, { backgroundColor: isDark ? 'rgba(16,185,129,0.2)' : '#F0FDF4' }]}>
-          <Text style={[styles.queueText, { color: colors.primary }]}>{activeQueue.length + 1}th Stop</Text>
+          <Text style={[styles.queueText, { color: colors.primary }]}>{routeStopCount}th Stop</Text>
         </View>
       </View>
 
@@ -129,7 +131,7 @@ export default function CollectorRequestPopup({
 
         {activeQueue.length > 0 ? (
           <TouchableOpacity style={[styles.acceptButton, { backgroundColor: colors.primary }]} onPress={onStartRoute}>
-            <Text style={styles.buttonText}>Navigate All ({activeQueue.length + 1})</Text>
+            <Text style={styles.buttonText}>Navigate All ({routeStopCount})</Text>
           </TouchableOpacity>
         ) : (
           <TouchableOpacity style={[styles.acceptButton, { backgroundColor: colors.primary }]} onPress={() => onAcceptJob(activeJob)}>

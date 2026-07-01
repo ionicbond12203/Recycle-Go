@@ -92,7 +92,7 @@ export default function TrackingView({
                 <Marker 
                     ref={markerRef}
                     coordinate={collectorLocation} 
-                    title="Collector"
+                    title={t('auth.roles.collector')}
                 >
                     <View style={[styles.truckMarker, { backgroundColor: colors.truckMarkerBg }]}>
                         <MaterialCommunityIcons name="truck-delivery" size={20} color={colors.textInverse} />
@@ -108,13 +108,13 @@ export default function TrackingView({
             <View style={[styles.statusIcon, { backgroundColor: colors.badgeBackground }]}>
                 <MaterialCommunityIcons name="map-marker-radius" size={30} color={colors.primary} />
             </View>
-            <Text style={[styles.sheetTitle, { color: colors.text }]}>No active pickup yet</Text>
+            <Text style={[styles.sheetTitle, { color: colors.text }]}>{t('tracking.noActivePickup')}</Text>
             <Text style={[styles.confirmText, { color: colors.textSecondary }]}>
-                Add recyclable items to your cart, then request a pickup to share your location with nearby collectors.
+                {t('tracking.noActivePickupDesc')}
             </Text>
             <TouchableOpacity style={[styles.mainActionButton, { backgroundColor: colors.primary, shadowColor: colors.primary }]} onPress={onBack}>
                 <MaterialCommunityIcons name="cart-arrow-right" size={20} color={colors.textInverse} />
-                <Text style={[styles.mainActionText, { color: colors.textInverse }]}>Back to cart</Text>
+                <Text style={[styles.mainActionText, { color: colors.textInverse }]}>{t('tracking.backToCart')}</Text>
             </TouchableOpacity>
         </View>
     );
@@ -125,15 +125,15 @@ export default function TrackingView({
             <View style={[styles.statusIcon, { backgroundColor: colors.trackingBlueLight }]}>
                 <ActivityIndicator color={colors.trackingBlue} />
             </View>
-            <Text style={[styles.sheetTitle, { color: colors.text }]}>Pickup request sent</Text>
+            <Text style={[styles.sheetTitle, { color: colors.text }]}>{t('tracking.pickupRequestSent')}</Text>
             <Text style={[styles.confirmText, { color: colors.textSecondary }]}>
-                Waiting for a collector to accept your request. We will update this screen as soon as someone is assigned.
+                {t('tracking.waitingCollectorDesc')}
             </Text>
             <View style={[styles.waitingPanel, { backgroundColor: colors.backgroundSecondary, borderColor: colors.border }]}>
                 <MaterialCommunityIcons name="truck-fast" size={24} color={colors.trackingBlue} />
                 <View style={{ flex: 1 }}>
-                    <Text style={[styles.waitingTitle, { color: colors.text }]}>Searching nearby collectors</Text>
-                    <Text style={[styles.waitingSub, { color: colors.textSecondary }]}>Your pickup location is already shared.</Text>
+                    <Text style={[styles.waitingTitle, { color: colors.text }]}>{t('tracking.searchingCollectors')}</Text>
+                    <Text style={[styles.waitingSub, { color: colors.textSecondary }]}>{t('tracking.locationShared')}</Text>
                 </View>
             </View>
         </View>
@@ -171,8 +171,8 @@ export default function TrackingView({
             <View style={[styles.driverRow, { backgroundColor: colors.backgroundSecondary, borderColor: colors.border }]}>
                 <Image source={{ uri: collectorAvatar || "https://i.pravatar.cc/150?u=default" }} style={[styles.driverAvatar, { backgroundColor: colors.border }]} />
                 <View style={{ flex: 1, marginLeft: 15 }}>
-                    <Text style={[styles.driverName, { color: colors.text }]}>{collectorName || "Assigned collector"}</Text>
-                    <Text style={[styles.driverPlate, { color: colors.textSecondary }]}>Verified recycling pickup</Text>
+                    <Text style={[styles.driverName, { color: colors.text }]}>{collectorName || t('tracking.assignedCollector')}</Text>
+                    <Text style={[styles.driverPlate, { color: colors.textSecondary }]}>{t('tracking.verifiedPickup')}</Text>
                 </View>
 
                 <TouchableOpacity style={[styles.callBtn, { backgroundColor: colors.background }]} onPress={onOpenChat}>

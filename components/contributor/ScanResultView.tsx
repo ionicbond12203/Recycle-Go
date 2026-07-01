@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import LinearGradient from "react-native-linear-gradient";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLanguage } from "../../contexts/LanguageContext";
 import { useTheme } from "../../contexts/ThemeContext";
 
@@ -24,6 +25,7 @@ interface ScanResultProps {
 export default function ScanResultView({ item, onAddToCart, onCancel }: ScanResultProps) {
     const { t } = useLanguage();
     const { colors } = useTheme();
+    const insets = useSafeAreaInsets();
     const statusColor = item.recyclable ? colors.success : colors.error;
     const topLabels = item.labels.slice(0, 3);
 
@@ -53,7 +55,15 @@ export default function ScanResultView({ item, onAddToCart, onCancel }: ScanResu
                 </TouchableOpacity>
             </View>
 
-            <View style={[styles.resultDetailsCard, { backgroundColor: colors.card, borderColor: colors.border, shadowColor: colors.shadow }]}>
+            <View style={[
+                styles.resultDetailsCard,
+                { 
+                    backgroundColor: colors.card, 
+                    borderColor: colors.border, 
+                    shadowColor: colors.shadow,
+                    paddingBottom: 24 + insets.bottom
+                }
+            ]}>
                 <View style={[styles.statusPill, { backgroundColor: statusColor + '18' }]}>
                     <Ionicons name={item.recyclable ? "checkmark-circle" : "alert-circle"} size={18} color={statusColor} />
                     <Text style={[styles.statusText, { color: statusColor }]}>
