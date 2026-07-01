@@ -25,7 +25,7 @@ import { useTheme } from "../contexts/ThemeContext";
 import { supabase } from "../lib/supabase";
 import { ChatMessage } from "../types";
 
-const CONTRIBUTOR_TOUR_STORAGE_KEY = "hasSeenContributorTour:v1";
+const CONTRIBUTOR_TOUR_STORAGE_KEY = "hasSeenContributorTour:v3";
 
 export default function ContributorPage() {
   const router = useRouter();
@@ -99,15 +99,40 @@ export default function ContributorPage() {
   const [showContributorTour, setShowContributorTour] = useState(false);
   const [contributorTourIndex, setContributorTourIndex] = useState(0);
 
+  const tourLanguageSwitcherRef = useRef<any>(null);
+  const tourProfileAvatarRef = useRef<any>(null);
+  const tourImpactCardRef = useRef<any>(null);
   const tourStartScanRef = useRef<any>(null);
   const tourManualAddRef = useRef<any>(null);
   const tourLocationRef = useRef<any>(null);
+  const tourRecycleNowRef = useRef<any>(null);
+  const tourRecentActivityRef = useRef<any>(null);
+  const tourDailyTipRef = useRef<any>(null);
   const tourCameraRef = useRef<any>(null);
+  const tourStationsRef = useRef<any>(null);
   const tourCartRef = useRef<any>(null);
   const tourProfileRef = useRef<any>(null);
   const tourEcoBotRef = useRef<any>(null);
 
   const contributorTourSteps = useMemo<CoachMarkStep[]>(() => [
+    {
+      key: "language-switcher",
+      title: t("contributorTour.languageSwitcher.title"),
+      description: t("contributorTour.languageSwitcher.desc"),
+      targetRef: tourLanguageSwitcherRef,
+    },
+    {
+      key: "profile-avatar",
+      title: t("contributorTour.profileAvatar.title"),
+      description: t("contributorTour.profileAvatar.desc"),
+      targetRef: tourProfileAvatarRef,
+    },
+    {
+      key: "impact-card",
+      title: t("contributorTour.impactCard.title"),
+      description: t("contributorTour.impactCard.desc"),
+      targetRef: tourImpactCardRef,
+    },
     {
       key: "start-scan",
       title: t("contributorTour.startScan.title"),
@@ -127,10 +152,34 @@ export default function ContributorPage() {
       targetRef: tourLocationRef,
     },
     {
+      key: "recycle-now",
+      title: t("contributorTour.recycleNow.title"),
+      description: t("contributorTour.recycleNow.desc"),
+      targetRef: tourRecycleNowRef,
+    },
+    {
+      key: "recent-activity",
+      title: t("contributorTour.recentActivity.title"),
+      description: t("contributorTour.recentActivity.desc"),
+      targetRef: tourRecentActivityRef,
+    },
+    {
+      key: "daily-tip",
+      title: t("contributorTour.dailyTip.title"),
+      description: t("contributorTour.dailyTip.desc"),
+      targetRef: tourDailyTipRef,
+    },
+    {
       key: "camera",
       title: t("contributorTour.camera.title"),
       description: isGuest ? t("contributorTour.camera.guestDesc") : t("contributorTour.camera.desc"),
       targetRef: tourCameraRef,
+    },
+    {
+      key: "stations-tab",
+      title: t("contributorTour.stationsTab.title"),
+      description: t("contributorTour.stationsTab.desc"),
+      targetRef: tourStationsRef,
     },
     {
       key: "cart",
@@ -879,7 +928,7 @@ export default function ContributorPage() {
               <Text style={[styles.navLabel, { color: currentScreen === 'home' ? theme.primary : theme.textSecondary }]}>{t('tabs.home')}</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity onPress={() => setCurrentScreen('tracking')} style={styles.navItem}>
+            <TouchableOpacity ref={tourStationsRef} onPress={() => setCurrentScreen('tracking')} style={styles.navItem}>
               <Ionicons name="location-outline" size={24} color={theme.textSecondary} />
               <Text style={[styles.navLabel, { color: theme.textSecondary }]}>{t('tabs.stations')}</Text>
             </TouchableOpacity>
@@ -983,10 +1032,17 @@ export default function ContributorPage() {
           onStartScan={pickImage}
           onManualAdd={() => setManualModalOpen(true)}
           onProfilePress={() => setCurrentScreen('profile')}
+          activeTourStepKey={showContributorTour ? contributorTourSteps[contributorTourIndex]?.key : null}
           tourTargetRefs={{
             startScan: tourStartScanRef,
             manualAdd: tourManualAddRef,
             locationStatus: tourLocationRef,
+            languageSwitcher: tourLanguageSwitcherRef,
+            profileAvatar: tourProfileAvatarRef,
+            impactCard: tourImpactCardRef,
+            recycleNow: tourRecycleNowRef,
+            recentActivity: tourRecentActivityRef,
+            dailyTip: tourDailyTipRef,
           }}
         />
       )}

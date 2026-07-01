@@ -14,9 +14,10 @@ interface ProfileViewProps {
     stats: { points: number; savedCO2: string; recycled: string };
     user: any;
     onViewHistory: () => void;
+    onReplayOnboarding: () => void;
 }
 
-export default function ProfileView({ stats, user, onViewHistory }: ProfileViewProps) {
+export default function ProfileView({ stats, user, onViewHistory, onReplayOnboarding }: ProfileViewProps) {
     const { t } = useLanguage();
     const router = useRouter(); // Initialize router
     const { colors, isDark, toggleTheme } = useTheme();
@@ -146,6 +147,14 @@ export default function ProfileView({ stats, user, onViewHistory }: ProfileViewP
                     <View style={styles.menuLeft}>
                         <Ionicons name="time-outline" size={22} color={colors.textSecondary} />
                         <Text style={[styles.menuText, { color: colors.text }]}>{t('profile.viewHistory')}</Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
+                </TouchableOpacity>
+
+                <TouchableOpacity style={[styles.menuItem, { borderBottomColor: colors.divider }]} onPress={onReplayOnboarding}>
+                    <View style={styles.menuLeft}>
+                        <Ionicons name="sparkles-outline" size={22} color={colors.textSecondary} />
+                        <Text style={[styles.menuText, { color: colors.text }]}>{t('profile.replayOnboarding')}</Text>
                     </View>
                     <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
                 </TouchableOpacity>

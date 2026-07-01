@@ -23,7 +23,10 @@ export const translations = {
             startFirstScan: "Start Your First Scan",
             startFirstScanDesc: "Scan your recyclable items to track your impact",
             cantScan: "Can't scan? Add manually",
-            addManualItem: "Add Item Manually"
+            addManualItem: "Add Item Manually",
+            manualAdd: "Manual add",
+            locationReady: "Location ready",
+            locationPending: "Location pending"
         },
         profile: {
             title: "My Profile",
@@ -38,6 +41,7 @@ export const translations = {
             darkMode: "Dark Mode",
             language: "Language",
             support: "Help & Support",
+            replayOnboarding: "Replay onboarding",
             logout: "Log Out",
             viewHistory: "Transaction History",
             developer: "Developer",
@@ -77,6 +81,8 @@ export const translations = {
             openSettings: "Open Settings",
             signInGoogle: "Sign in with Google",
             skip: "Skip",
+            next: "Next",
+            start: "Start",
             viewCart: "View your cart",
             confirmCollectPoints: "Confirm & Collect Points",
             incorrectWeight: "Incorrect Weight?",
@@ -139,6 +145,72 @@ export const translations = {
             slide3: {
                 title: "Make a Real Impact",
                 desc: "Track your carbon footprint and compete on the leaderboard. Saving the planet has never been this rewarding."
+            }
+        },
+        contributorTour: {
+            actions: {
+                back: "Back",
+                next: "Next",
+                skip: "Skip",
+                done: "Done"
+            },
+            languageSwitcher: {
+                title: "Switch Language",
+                desc: "Change the app language to your preference (English, Chinese, or Malay) at any time."
+            },
+            profileAvatar: {
+                title: "User Profile",
+                desc: "Tap your avatar to view your profile details, settings, and manage your account."
+            },
+            impactCard: {
+                title: "Environmental Impact",
+                desc: "View your total earned points, estimated saved CO2, and total recycled weight."
+            },
+            startScan: {
+                title: "Start with a scan",
+                desc: "Use the scanner to identify recyclable items and estimate your points before pickup.",
+                guestDesc: "You can explore the scanner as a guest, but signing in is required to save items and earn rewards."
+            },
+            manualAdd: {
+                title: "Add items manually",
+                desc: "Use manual add when the camera is not available or an item needs a quick entry."
+            },
+            location: {
+                title: "Check location readiness",
+                desc: "Pickup requests use your current location so collectors know where to go."
+            },
+            recycleNow: {
+                title: "Recycling Guide",
+                desc: "Browse categories to check what items are accepted and learn sorting tips."
+            },
+            recentActivity: {
+                title: "Recent Activity",
+                desc: "Keep track of your past collection requests, verified weights, and earned points here."
+            },
+            dailyTip: {
+                title: "Daily Eco-Tip",
+                desc: "Read dynamic AI-powered tips daily to learn new eco-friendly habits."
+            },
+            camera: {
+                title: "Scan from anywhere",
+                desc: "The center camera button is the fastest way to add another recyclable item.",
+                guestDesc: "Guests can preview the flow, then sign in when they are ready to save scans and request pickup."
+            },
+            stationsTab: {
+                title: "Recycling Stations",
+                desc: "View nearby recycling drop-off stations, check operating hours, and plan your routes."
+            },
+            cart: {
+                title: "Review your cart",
+                desc: "Your scanned and manual items collect here before you request a pickup."
+            },
+            profile: {
+                title: "Track your impact",
+                desc: "Open your profile to review rewards, settings, language, and support options."
+            },
+            ecobot: {
+                title: "Ask EcoBot",
+                desc: "EcoBot can help you scan, open your cart, check your profile, or understand recycling steps."
             }
         },
         guide: {
@@ -225,7 +297,10 @@ export const translations = {
             startFirstScan: "开始您的第一次扫描",
             startFirstScanDesc: "扫描可回收物品以追踪您的环保贡献",
             cantScan: "无法扫描？手动添加",
-            addManualItem: "手动添加物品"
+            addManualItem: "手动添加物品",
+            manualAdd: "手动添加",
+            locationReady: "位置已就绪",
+            locationPending: "正在获取位置"
         },
         collector: {
             startNav: "开始导航",
@@ -279,6 +354,7 @@ export const translations = {
             darkMode: "深色模式",
             language: "语言",
             support: "帮助与支持",
+            replayOnboarding: "重新查看引导",
             logout: "退出登录",
             viewHistory: "交易历史",
             developer: "开发者",
@@ -318,6 +394,8 @@ export const translations = {
             openSettings: "打开设置",
             signInGoogle: "使用 Google 登录",
             skip: "跳过",
+            next: "下一步",
+            start: "开始",
             viewCart: "查看购物车",
             confirmCollectPoints: "确认并收集积分",
             incorrectWeight: "重量不正确？",
@@ -382,6 +460,72 @@ export const translations = {
                 desc: "追踪您的碳足迹并在排行榜上竞争。保护地球从未如此有回报。"
             }
         },
+         contributorTour: {
+            actions: {
+                back: "返回",
+                next: "下一步",
+                skip: "跳过",
+                done: "完成"
+            },
+            languageSwitcher: {
+                title: "切换语言",
+                desc: "随时将应用语言切换为您偏好的语言（英文、中文或马来文）。"
+            },
+            profileAvatar: {
+                title: "个人资料",
+                desc: "点击您的头像以查看您的个人资料详情、设置并管理您的账户。"
+            },
+            impactCard: {
+                title: "环境影响",
+                desc: "查看您获得的总积分、预估减少的二氧化碳排放量以及总回收重量。"
+            },
+            startScan: {
+                title: "从扫描开始",
+                desc: "使用扫描器识别可回收物，并在预约回收前预估积分。",
+                guestDesc: "访客可以体验扫描流程，但需要登录才能保存物品并获得奖励。"
+            },
+            manualAdd: {
+                title: "手动添加物品",
+                desc: "当无法使用相机，或需要快速录入物品时，可以手动添加。"
+            },
+            location: {
+                title: "检查位置状态",
+                desc: "上门回收会使用您的当前位置，方便回收员找到您。"
+            },
+            recycleNow: {
+                title: "回收指南",
+                desc: "浏览分类以检查接受的回收物品并了解分类技巧。"
+            },
+            recentActivity: {
+                title: "最近活动",
+                desc: "在此处记录您过去的回收预约、经核实的重量以及赚取的积分。"
+            },
+            dailyTip: {
+                title: "每日环保小贴士",
+                desc: "每日阅读由 AI 生成的动态小贴士，学习新的环保习惯。"
+            },
+            camera: {
+                title: "随时扫描",
+                desc: "中间的相机按钮是添加可回收物最快的方式。",
+                guestDesc: "访客可以预览流程，准备好保存扫描和预约回收时再登录。"
+            },
+            stationsTab: {
+                title: "回收站",
+                desc: "查看附近的回收投放站，检查营业时间并规划您的路线。"
+            },
+            cart: {
+                title: "查看购物车",
+                desc: "扫描和手动添加的物品会先放在这里，然后再预约回收。"
+            },
+            profile: {
+                title: "追踪环保贡献",
+                desc: "打开个人资料可查看奖励、设置、语言和支持选项。"
+            },
+            ecobot: {
+                title: "询问 EcoBot",
+                desc: "EcoBot 可帮助您扫描、打开购物车、查看个人资料，或了解回收步骤。"
+            }
+        },
         guide: {
             plastic: {
                 title: "塑料",
@@ -427,7 +571,10 @@ export const translations = {
             startFirstScan: "Mulakan Imbasan Pertama Anda",
             startFirstScanDesc: "Imbas barang kitar semula untuk menjejak impak anda",
             cantScan: "Tidak boleh imbas? Tambah secara manual",
-            addManualItem: "Tambah Barang Secara Manual"
+            addManualItem: "Tambah Barang Secara Manual",
+            manualAdd: "Tambah manual",
+            locationReady: "Lokasi sedia",
+            locationPending: "Lokasi belum sedia"
         },
         collector: {
             startNav: "Mulakan Navigasi",
@@ -481,6 +628,7 @@ export const translations = {
             darkMode: "Mod Gelap",
             language: "Bahasa",
             support: "Bantuan & Sokongan",
+            replayOnboarding: "Main semula onboarding",
             logout: "Log Keluar",
             viewHistory: "Sejarah Transaksi",
             developer: "Pembangun",
@@ -520,6 +668,8 @@ export const translations = {
             openSettings: "Buka Tetapan",
             signInGoogle: "Log masuk dengan Google",
             skip: "Langkau",
+            next: "Seterusnya",
+            start: "Mula",
             viewCart: "Lihat troli anda",
             confirmCollectPoints: "Sahkan & Kumpul Mata",
             incorrectWeight: "Berat Salah?",
@@ -582,6 +732,72 @@ export const translations = {
             slide3: {
                 title: "Buat Impak Sebenar",
                 desc: "Jejak jejak karbon anda dan bersaing di papan pendahulu. Menyelamatkan bumi kini lebih berbaloi."
+            }
+        },
+        contributorTour: {
+            actions: {
+                back: "Kembali",
+                next: "Seterusnya",
+                skip: "Langkau",
+                done: "Selesai"
+            },
+            languageSwitcher: {
+                title: "Tukar Bahasa",
+                desc: "Tukar bahasa aplikasi mengikut pilihan anda (Inggeris, Cina, atau Melayu) pada bila-bila masa."
+            },
+            profileAvatar: {
+                title: "Profil Pengguna",
+                desc: "Ketik avatar anda untuk melihat butiran profil pengguna, tetapan, dan mengurus akaun anda."
+            },
+            impactCard: {
+                title: "Impak Alam Sekitar",
+                desc: "Lihat jumlah mata ganjaran anda, anggaran CO2 yang dijimatkan, dan jumlah berat kitar semula."
+            },
+            startScan: {
+                title: "Mulakan dengan imbasan",
+                desc: "Gunakan pengimbas untuk kenal pasti barang kitar semula dan anggar mata sebelum kutipan.",
+                guestDesc: "Tetamu boleh mencuba pengimbas, tetapi perlu log masuk untuk menyimpan barang dan mendapat ganjaran."
+            },
+            manualAdd: {
+                title: "Tambah barang manual",
+                desc: "Gunakan tambah manual apabila kamera tidak tersedia atau barang perlu dimasukkan dengan cepat."
+            },
+            location: {
+                title: "Semak status lokasi",
+                desc: "Permintaan kutipan menggunakan lokasi semasa supaya pengutip tahu ke mana perlu pergi."
+            },
+            recycleNow: {
+                title: "Panduan Kitar Semula",
+                desc: "Layari kategori untuk memeriksa barang yang diterima dan ketahui tips pengasingan."
+            },
+            recentActivity: {
+                title: "Aktiviti Terbaharu",
+                desc: "Jejak rekod permintaan kutipan lalu, pengesahan berat, dan mata ganjaran anda di sini."
+            },
+            dailyTip: {
+                title: "Tips Hijau Harian",
+                desc: "Baca tips harian berasaskan AI untuk mempelajari tabiat mesra alam yang baharu."
+            },
+            camera: {
+                title: "Imbas dari mana-mana",
+                desc: "Butang kamera di tengah ialah cara terpantas untuk tambah barang kitar semula.",
+                guestDesc: "Tetamu boleh pratonton aliran ini, kemudian log masuk apabila mahu menyimpan imbasan dan meminta kutipan."
+            },
+            stationsTab: {
+                title: "Stesen Kitar Semula",
+                desc: "Lihat stesen pengumpulan kitar semula yang berdekatan, semak waktu operasi, dan rancang laluan anda."
+            },
+            cart: {
+                title: "Semak troli anda",
+                desc: "Barang yang diimbas dan ditambah manual dikumpulkan di sini sebelum anda meminta kutipan."
+            },
+            profile: {
+                title: "Jejak impak anda",
+                desc: "Buka profil untuk melihat ganjaran, tetapan, bahasa dan pilihan sokongan."
+            },
+            ecobot: {
+                title: "Tanya EcoBot",
+                desc: "EcoBot boleh membantu anda mengimbas, membuka troli, melihat profil atau memahami langkah kitar semula."
             }
         },
         guide: {

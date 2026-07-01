@@ -17,7 +17,7 @@ export default function OnboardingScreen() {
   const slides = [
     {
       key: "1",
-      image: Assets.ONBOARDING.SLIDE_1,
+      image: { uri: Assets.ONBOARDING.SLIDE_1 },
       title: t('onboarding.slide1.title'),
       description: t('onboarding.slide1.desc'),
     },
@@ -87,18 +87,19 @@ export default function OnboardingScreen() {
       />
 
       <View style={styles.bottomControls}>
-        {currentIndex < slides.length - 1 ? (
-          <>
-            <TouchableOpacity onPress={handleSkip}><Text style={styles.skipText}>{t('actions.skip')}</Text></TouchableOpacity>
-            <TouchableOpacity style={styles.nextButton} onPress={handleNext}>
-              <Feather name="arrow-right" size={24} color="#333" />
-            </TouchableOpacity>
-          </>
-        ) : (
-          <TouchableOpacity style={[styles.nextButton, { marginLeft: 'auto' }]} onPress={handleNext}>
-            <Feather name="check" size={24} color="#333" />
-          </TouchableOpacity>
-        )}
+        <TouchableOpacity
+          onPress={handleSkip}
+          disabled={currentIndex === slides.length - 1}
+          style={currentIndex === slides.length - 1 && styles.hiddenSkip}
+        >
+          <Text style={styles.skipText}>{t('actions.skip')}</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.nextButton} onPress={handleNext} activeOpacity={0.85}>
+          <Text style={styles.nextButtonText}>
+            {currentIndex === slides.length - 1 ? t('actions.start') : t('actions.next')}
+          </Text>
+          <Feather name={currentIndex === slides.length - 1 ? "check" : "arrow-right"} size={20} color="#333" />
+        </TouchableOpacity>
       </View>
 
       <View style={styles.pagination}>
@@ -123,7 +124,9 @@ const styles = StyleSheet.create({
   description: { color: "#fff", fontSize: 16, lineHeight: 24 },
   bottomControls: { position: "absolute", bottom: 40, width: width, flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 24, alignItems: "center" },
   skipText: { color: "#fff", fontSize: 16, fontWeight: "600" },
-  nextButton: { width: 56, height: 56, borderRadius: 28, backgroundColor: "#fff", justifyContent: "center", alignItems: "center" },
+  hiddenSkip: { opacity: 0 },
+  nextButton: { minWidth: 112, height: 56, borderRadius: 28, backgroundColor: "#fff", justifyContent: "center", alignItems: "center", flexDirection: "row", gap: 8, paddingHorizontal: 18 },
+  nextButtonText: { color: "#333", fontSize: 16, fontWeight: "800" },
   pagination: { position: "absolute", bottom: height * 0.4 + 20, alignSelf: "center", flexDirection: "row" },
   dot: { height: 8, width: 8, borderRadius: 4, marginHorizontal: 4 },
 });

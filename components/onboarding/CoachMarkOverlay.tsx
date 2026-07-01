@@ -156,7 +156,8 @@ export default function CoachMarkOverlay({
       return Math.max(insets.top + 24, above);
     })()
     : windowSize.height / 2 - tooltipHeight / 2;
-  const tooltipY = Math.max(insets.top + 24, tooltipTop);
+  const maxTooltipY = windowSize.height - tooltipHeight - insets.bottom - 16;
+  const tooltipY = Math.max(insets.top + 24, Math.min(maxTooltipY, tooltipTop));
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onSkip} statusBarTranslucent>

@@ -45,9 +45,21 @@ interface HomeViewProps {
     onStartScan: () => void;
     onManualAdd: () => void;
     onProfilePress?: () => void;
+    activeTourStepKey?: string | null;
+    tourTargetRefs?: {
+        startScan?: React.RefObject<any>;
+        manualAdd?: React.RefObject<any>;
+        locationStatus?: React.RefObject<any>;
+        languageSwitcher?: React.RefObject<any>;
+        profileAvatar?: React.RefObject<any>;
+        impactCard?: React.RefObject<any>;
+        recycleNow?: React.RefObject<any>;
+        recentActivity?: React.RefObject<any>;
+        dailyTip?: React.RefObject<any>;
+    };
 }
 
-export default function HomeView({ stats, userLocation, avatarUrl, recentTransactions = [], onStartScan, onManualAdd, onProfilePress }: HomeViewProps) {
+export default function HomeView({ stats, userLocation, avatarUrl, recentTransactions = [], onStartScan, onManualAdd, onProfilePress, activeTourStepKey, tourTargetRefs }: HomeViewProps) {
     const { t, language } = useLanguage();
     const { isDark } = useTheme();
     const theme = isDark ? CONTRIBUTOR_THEME.dark : CONTRIBUTOR_THEME.light;
@@ -79,8 +91,40 @@ export default function HomeView({ stats, userLocation, avatarUrl, recentTransac
     const isNewUser = stats.points === 0 && stats.recycled === "0";
     const locationReady = !!userLocation;
 
+    const scrollViewRef = React.useRef<ScrollView>(null);
+
+    useEffect(() => {
+        if (!activeTourStepKey) return;
+
+        const timer = setTimeout(() => {
+            switch (activeTourStepKey) {
+                case "language-switcher":
+                case "impact-card":
+                case "start-scan":
+                case "manual-add":
+                case "location":
+                    scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+                    break;
+                case "recycle-now":
+                    scrollViewRef.current?.scrollTo({ y: 220, animated: true });
+                    break;
+                case "recent-activity":
+                    scrollViewRef.current?.scrollTo({ y: 420, animated: true });
+                    break;
+                case "daily-tip":
+                    scrollViewRef.current?.scrollToEnd({ animated: true });
+                    break;
+                default:
+                    break;
+            }
+        }, 100);
+
+        return () => clearTimeout(timer);
+    }, [activeTourStepKey]);
+
     return (
         <ScrollView
+            ref={scrollViewRef}
             style={[styles.scrollContainer, { backgroundColor: theme.background }]}
             contentContainerStyle={{ paddingBottom: 150 }}
             showsVerticalScrollIndicator={false}
@@ -102,8 +146,11 @@ export default function HomeView({ stats, userLocation, avatarUrl, recentTransac
                         <Text style={[styles.headerName, { color: "#FFF" }]}>{displayName}</Text>
                     </View>
                     <View style={styles.headerActions}>
-                        <LanguageSwitcher />
+                        <View ref={tourTargetRefs?.languageSwitcher} collapsable={false}>
+                            <LanguageSwitcher />
+                        </View>
                         <TouchableOpacity
+                            ref={tourTargetRefs?.profileAvatar}
                             style={[styles.avatarContainer, { borderColor: "rgba(255,255,255,0.3)" }]}
                             onPress={onProfilePress}
                             activeOpacity={0.7}
@@ -116,7 +163,11 @@ export default function HomeView({ stats, userLocation, avatarUrl, recentTransac
 
                 {/* --- ENVIRONMENTAL IMPACT CARD (GLASSMORHISM) --- */}
                 <View style={styles.heroImpactContainer}>
-                    <View style={[styles.impactCard, { backgroundColor: isDark ? 'rgba(2, 44, 34, 0.4)' : 'rgba(255, 255, 255, 0.52)', borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.45)', shadowColor: '#022C22' }]}>
+                    <View
+                        ref={tourTargetRefs?.impactCard}
+                        collapsable={false}
+                        style={[styles.impactCard, { backgroundColor: isDark ? 'rgba(2, 44, 34, 0.4)' : 'rgba(255, 255, 255, 0.52)', borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.45)', shadowColor: '#022C22' }]}
+                    >
                         <View style={styles.impactHeader}>
                             <View>
                                 <Text style={[styles.impactTitle, { color: isDark ? '#FFF' : '#047857' }]}>{t('home.environmentalImpact')}</Text>
@@ -199,7 +250,11 @@ export default function HomeView({ stats, userLocation, avatarUrl, recentTransac
                     </TouchableOpacity>
                 </View>
 
-                <View style={styles.gridContainer}>
+                <View
+                    ref={tourTargetRefs?.recycleNow}
+                    collapsable={false}
+                    style={styles.gridContainer}
+                >
                     {CATEGORIES.map(cat => (
                         <TouchableOpacity
                             key={cat.id}
@@ -219,7 +274,11 @@ export default function HomeView({ stats, userLocation, avatarUrl, recentTransac
             </View>
 
             {/* --- RECENT ACTIVITY --- */}
-            <View style={[styles.sectionContainer, { marginTop: 32 }]}>
+            <View
+                ref={tourTargetRefs?.recentActivity}
+                collapsable={false}
+                style={[styles.sectionContainer, { marginTop: 32 }]}
+            >
                 <Text style={[styles.sectionTitle, { color: theme.text }]}>{t('home.recentActivity')}</Text>
 
                 {recentTransactions && recentTransactions.length > 0 ? (
@@ -255,6 +314,7 @@ export default function HomeView({ stats, userLocation, avatarUrl, recentTransac
             {/* --- DAILY ECO-TIP --- */}
             <View style={[styles.sectionContainer, { marginTop: 32, marginBottom: 20 }]}>
                 <TouchableOpacity
+                    ref={tourTargetRefs?.dailyTip}
                     activeOpacity={dailyTip?.url ? 0.9 : 1}
                     onPress={() => dailyTip?.url && Linking.openURL(dailyTip.url)}
                     style={[styles.tipCard, { shadowColor: theme.primary }]}
