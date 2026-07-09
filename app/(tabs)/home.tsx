@@ -1086,10 +1086,15 @@ export default function CollectorHomeScreen() {
       </View>
 
       {algorithmMode === 'green' && (
-        <View style={[styles.impactHighlight, { backgroundColor: colors.primary + '15' }]}>
-          <MaterialCommunityIcons name="leaf" size={16} color={colors.primary} />
-          <Text style={[styles.impactHighlightText, { color: colors.primary }]}>
-            Green Mode: Optimizing for lower energy
+        <View style={[styles.impactHighlight, { backgroundColor: colors.primary + '15', flexDirection: 'column', alignItems: 'flex-start', paddingVertical: 10, paddingHorizontal: 12 }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+            <MaterialCommunityIcons name="leaf" size={16} color={colors.primary} style={{ marginRight: 6 }} />
+            <Text style={[styles.impactHighlightText, { color: colors.primary, fontWeight: '600' }]}>
+              Green Mode: Optimizing for lower energy
+            </Text>
+          </View>
+          <Text style={{ fontSize: 11, color: colors.textSecondary, marginLeft: 22, lineHeight: 15 }}>
+            {t('home.ecoExplanation')}
           </Text>
         </View>
       )}
@@ -1116,7 +1121,7 @@ export default function CollectorHomeScreen() {
             <View style={styles.optItem}>
               <Text style={styles.optLabel}>ENERGY SAVED</Text>
               <Text style={[styles.optValue, { color: colors.primary }]}>{(() => {
-                if (routeMetrics.mode === 'green' && routeMetrics.standardEnergy) {
+                if (algorithmMode === 'green' && routeMetrics.standardEnergy) {
                   // Calculate actual energy savings relative to Standard Mode
                   const savings = ((routeMetrics.standardEnergy - routeMetrics.energyScore) / routeMetrics.standardEnergy) * 100;
                   return Math.max(0, Math.round(savings)).toString();

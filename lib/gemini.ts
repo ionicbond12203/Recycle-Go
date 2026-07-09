@@ -1,5 +1,4 @@
 import { APP_KNOWLEDGE, retrieveKnowledgeContext } from "./knowledgeBase";
-// Reload trigger
 
 const API_KEY = process.env.EXPO_PUBLIC_GEMINI_API_KEY || "";
 const TAVILY_KEY = process.env.EXPO_PUBLIC_TAVILY_API_KEY || "";
@@ -27,11 +26,7 @@ export async function askGemini(prompt: string, history: ChatMessage[] = []): Pr
         return "⚠️ I need a brain! Please set EXPO_PUBLIC_GEMINI_API_KEY in your .env file.";
     }
 
-    // Using Raw REST API to avoid SDK polyfill issues in React Native
-    // Model: gemini-flash-latest (Standard Free Tier)
     const url = GEMINI_URL;
-
-    // Build history context
     const historyContext = history.map(m => `${m.sender === 'user' ? 'User' : 'Assistant'}: ${m.text}`).join('\n');
 
     const payload = {
@@ -71,7 +66,6 @@ export async function askGemini(prompt: string, history: ChatMessage[] = []): Pr
             return `Error: ${data.error?.message || "Unknown error"}`;
         }
 
-        // Extract text from response
         const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
         return text || "🤔 I'm not sure what to say.";
 
@@ -138,13 +132,10 @@ export function askGeminiStream(
         xhr.setRequestHeader("Content-Type", "application/json");
 
         xhr.onreadystatechange = () => {
-            // readyState 3 = LOADING (partial data available)
             if (xhr.readyState === 3 || xhr.readyState === 4) {
                 const newData = xhr.responseText.substring(lastIndex);
                 lastIndex = xhr.responseText.length;
 
-                // Parse SSE lines from the new chunk
-                // We need to handle incomplete chunks where the JSON might be cut off
                 const lines = newData.split("\n");
                 for (const line of lines) {
                     const trimmed = line.trim();
@@ -161,7 +152,6 @@ export function askGeminiStream(
                             onChunk(textDelta);
                         }
                     } catch (e) {
-                        // Partial or malformed JSON line snippet, skip until we get the whole piece
                         // Reset lastIndex back so we read this part again when more data arrives
                         lastIndex -= line.length + 1;
                     }
@@ -172,24 +162,16 @@ export function askGeminiStream(
                 if (xhr.status >= 200 && xhr.status < 300) {
                     resolve(accumulated || "🤔 I'm not sure what to say.");
                 } else if (xhr.status === 429) {
-                    // If we hit rate limit using the primary model, try the secondary model if we haven't already
                     if (modelVersion === "gemini-flash-latest") {
                         console.warn("gemini-flash-latest rate limited, trying fallback...");
-
-                        // We reset the stream internally by calling this very function again
-                        // but with the older model
-                        // Note: accumulated context up to now isn't passed down, but that's fine as
-                        // the error triggers before any SSE data is sent.
                         askGeminiStream(prompt, history, onChunk, "gemini-flash-lite-latest")
                             .then(resolve)
                             .catch(reject);
                     } else {
-                        // both failed, reject upward to EcoBot.tsx
                         reject(new Error("RATE_LIMIT"));
                     }
                 } else {
                     console.error("Gemini Stream XHR Error:", xhr.status, xhr.responseText.substring(0, 500));
-                    // Fall back to non-streaming if unexpected server error
                     askGemini(prompt, history)
                         .then((reply) => { onChunk(reply); resolve(reply); })
                         .catch(() => {
@@ -203,7 +185,6 @@ export function askGeminiStream(
 
         xhr.onerror = () => {
             console.error("XHR stream network error");
-            // Fall back to non-streaming
             askGemini(prompt, history)
                 .then((reply) => { onChunk(reply); resolve(reply); })
                 .catch(() => {
@@ -217,138 +198,41 @@ export function askGeminiStream(
     });
 }
 
-// Using Tavily Search API for real-time web results
+const LOCAL_ECO_TIPS: Record<'en' | 'zh' | 'ms', string[]> = {
+    en: [
+        "Recycling one aluminum can saves enough energy to run a TV for 3 hours! 📺 Can by can, we make a difference.",
+        "Glass is 100% recyclable and can be recycled endlessly without loss in quality. 🍾 Remember to rinse it first!",
+        "Rinsing your recyclables prevents contamination and ensures they get processed rather than discarded. 🚿",
+        "E-waste accounts for 70% of toxic waste in landfills. Recycling old phones saves valuable metals! 📱",
+        "Flattening cardboard boxes before recycling saves space in the collection truck and lowers transport CO2. 📦",
+        "Plastic bottles can take up to 450 years to decompose. Recycling them helps protect our oceans and wildlife! 🌊"
+    ],
+    zh: [
+        "回收一个铝罐节省的能量足够让电视运行3小时！📺 举手之劳，改变世界。",
+        "玻璃是100%可回收的，并且可以无限次循环使用而不会降低质量。🍾 记得先冲洗干净！",
+        "冲洗可回收物可以防止污染，确保它们能被顺利处理，而不是作为垃圾被丢弃。🚿",
+        "电子垃圾占垃圾填埋场有毒废物的70%。回收旧手机可以挽救宝贵的贵金属！📱",
+        "在回收前压扁纸箱可以节省回收车的空间，从而降低运输过程中的二氧化碳排放。📦",
+        "塑料瓶可能需要长达450年才能分解。回收它们有助于保护我们的海洋和野生动物！🌊"
+    ],
+    ms: [
+        "Mengitar semula satu tin aluminium menjimatkan tenaga yang mencukupi untuk menghidupkan TV selama 3 jam! 📺",
+        "Kaca adalah 100% boleh dikitar semula secara berterusan tanpa menjejaskan kualitinya. 🍾 Bilas dahulu sebelum kitar!",
+        "Membilas bahan kitar semula mengelakkan pencemaran dan memastikan ia dapat diproses, bukan dibuang ke tapak pelupusan. 🚿",
+        "E-sisa menyumbang 70% daripada sisa toksik di tapak pelupusan. Kitar semula telefon lama menyelamatkan logam berharga! 📱",
+        "Meratakan kotak kadbod sebelum dikitar semula menjimatkan ruang dalam trak pengutipan dan mengurangkan CO2 pengangkutan. 📦",
+        "Botol plastik boleh mengambil masa sehingga 450 tahun untuk reput. Mengitar semula membantu melindungi lautan dan hidupan liar! 🌊"
+    ]
+};
+
 export async function getDailyTip(language: 'en' | 'zh' | 'ms' = 'en'): Promise<{ tip: string; url: string }> {
-    if (!TAVILY_KEY) {
-        console.warn("Missing Tavily Key, using fallback");
-        return { tip: "Recycling saves energy!", url: "https://www.google.com/search?q=recycling+tips" };
-    }
-
-    // Configuration based on language
-    const langConfig = {
-        en: {
-            queries: [
-                "recycling news Malaysia",
-                "plastic recycling initiatives Malaysia",
-                "waste management updates Malaysia",
-                "sustainability tips for Malaysians",
-                "e-waste recycling centers Malaysia"
-            ],
-            domains: ["thestar.com.my", "nst.com.my", "malaysiakini.com", "resource-recycling.com", "waste360.com"]
-        },
-        zh: {
-            queries: [
-                "Malaysia recycling UEC environmental education",
-                "Malaysia green economy policy recycling",
-                "Malaysia waste sorting success stories",
-                "Malaysia environmental protection economic issues",
-                "Malaysia circular economy info"
-            ],
-            domains: ["sinchew.com.my", "orientaldaily.com.my", "chinapress.com.my", "enanyang.my", "bernama.com", "berita.rtm.gov.my"]
-        },
-        ms: {
-            queries: [
-                "berita kitar semula malaysia",
-                "inisiatif sisa sifar malaysia",
-                "pengurusan sampah lestari malaysia",
-                "tips alam sekitar malaysia",
-                "kitar semula sisa elektronik malaysia"
-            ],
-            domains: ["bharian.com.my", "hmetro.com.my", "utusan.com.my", "kosmo.com.my"]
-        }
+    const tips = LOCAL_ECO_TIPS[language] || LOCAL_ECO_TIPS.en;
+    const randomIndex = Math.floor(Math.random() * tips.length);
+    const randomTip = tips[randomIndex];
+    return {
+        tip: randomTip,
+        url: "https://www.google.com/search?q=recycling+sustainability"
     };
-
-    const config = langConfig[language] || langConfig.en;
-    const randomQuery = config.queries[Math.floor(Math.random() * config.queries.length)];
-    const trustedDomains = config.domains;
-
-    try {
-        const response = await fetch("https://api.tavily.com/search", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                api_key: TAVILY_KEY,
-                query: randomQuery,
-                search_depth: "basic",
-                max_results: 1,
-                include_domains: trustedDomains
-            })
-        });
-
-        const data = await response.json();
-        const result = data.results?.[0];
-
-        if (result) {
-            // Use Gemini to EXTRACT the tip and TRANSLATE in one go
-            // This filters out "Newsletter", "Weekly" noise and ensures proper language
-            const langMap: Record<string, string> = { en: 'English', zh: 'Simplified Chinese', ms: 'Malay' };
-            const targetLangName = langMap[language] || 'English';
-
-            const extractionPayload = {
-                contents: [{
-                    parts: [{
-                        text: `You are a strict data extraction tool.
-                        
-                        TASK: 
-                        1. Detect the language of the provided TEXT below.
-                        2. If the TEXT language DOES NOT MATCH "${targetLangName}", return EXACTLY the word: "FALLBACK".
-                        3. If it MATCHES, extract a concise recycling tip or news fact strictly from that TEXT.
-                        
-                        RULES:
-                        - DO NOT use outside knowledge.
-                        - DO NOT translate the information if the source language is different. 
-                        - The output MUST be in ${targetLangName}.
-                        - FILTER OUT all noise: newsletter signups, website UI, ads.
-                        - Keep it concise (2-3 sentences max).
-                        - Ground all numbers and facts in the provided text.
-
-                        TEXT TO ANALYZE AND EXTRACT FROM:
-                        ${result.content.substring(0, 1500)}`
-                    }]
-                }]
-            };
-
-            try {
-                const geminiResp = await fetch(GEMINI_URL, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(extractionPayload)
-                });
-                const geminiData = await geminiResp.json();
-                const extractedTip = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-
-                if (extractedTip && !extractedTip.includes("FALLBACK")) {
-                    return {
-                        tip: extractedTip,
-                        url: result.url
-                    };
-                }
-            } catch (err) {
-                console.error("Gemini Extraction Error:", err);
-            }
-
-            // Fallback if Gemini fails but we have search text (though it might be noisy)
-            return {
-                tip: result.content.substring(0, 120) + "...",
-                url: result.url
-            };
-        }
-
-        const defaultTips: Record<string, string> = {
-            en: "Reduce, Reuse, Recycle! Every item counts in building a sustainable Malaysia. 🌿",
-            zh: "Reduce, Reuse, Recycle! Every item counts in building a sustainable Malaysia. 🌿",
-            ms: "Kurangkan, Guna Semula, Kitar Semula! Setiap item penting dalam membina Malaysia yang lestari. 🌿"
-        };
-        return { tip: defaultTips[language] || defaultTips.en, url: "https://www.google.com/search?q=recycling+malaysia" };
-    } catch (e) {
-        console.error("Tavily Error:", e);
-        const fallbackTips: Record<string, string> = {
-            en: "Keep our planet clean! 🌍",
-            zh: "Keep our planet clean! 🌍",
-            ms: "Jaga kebersihan bumi kita! 🌍"
-        };
-        return { tip: fallbackTips[language] || fallbackTips.en, url: "https://www.google.com/search?q=recycling+tips" };
-    }
 }
 
 export async function askEcoAgent(prompt: string, history: ChatMessage[] = [], userStats?: { points: number, savedCO2: string, recycled: string }): Promise<string> {
@@ -487,62 +371,60 @@ APP FACTS:
             return "Sorry, all my brain cores are busy right now! 🧠💨 Please try again in 10-15 seconds.";
         }
 
-            const candidate = data?.candidates?.[0];
-            const part = candidate?.content?.parts?.[0];
+        const candidate = data?.candidates?.[0];
+        const part = candidate?.content?.parts?.[0];
 
-            if (part?.functionCall) {
-                const fnCall = part.functionCall;
-                console.log(`\n\n🎯 [AGENT AUTONOMOUS MODE]: Executing ${fnCall.name} with args ${JSON.stringify(fnCall.args || {})}\n\n`);
+        if (part?.functionCall) {
+            const fnCall = part.functionCall;
+            console.log(`\n\n🎯 [AGENT AUTONOMOUS MODE]: Executing ${fnCall.name} with args ${JSON.stringify(fnCall.args || {})}\n\n`);
 
-                let functionResult: any = { success: true };
+            let functionResult: any = { success: true };
 
-                if (fnCall.name === "schedulePickup") {
-                    functionResult = { status: "driver_dispatched", material: fnCall.args.materialType };
-                } else if (fnCall.name === "openScanner") {
-                    actionTags.push("[ACTION_SCAN]");
-                    functionResult = { status: "camera_opened" };
-                } else if (fnCall.name === "openCart") {
-                    actionTags.push("[ACTION_OPEN_CART]");
-                    functionResult = { status: "cart_opened" };
-                } else if (fnCall.name === "viewProfile") {
-                    actionTags.push("[ACTION_VIEW_PROFILE]");
-                    functionResult = { status: "profile_opened", points: userStats?.points || 0 };
-                } else if (fnCall.name === "trackDriver") {
-                    actionTags.push("[ACTION_TRACK_DRIVER]");
-                    functionResult = { status: "map_opened_driver_location_synced" };
-                }
-
-                // Append model's tool call thought to history
-                contents.push({ role: "model", parts: [{ functionCall: fnCall }] });
-
-                // Construct the correct functionResponse payload structure for Gemini REST API
-                // We MUST pass back an object matching the schema.
-                contents.push({
-                    role: "function",
-                    parts: [{
-                        functionResponse: {
-                            name: fnCall.name,
-                            response: { name: fnCall.name, content: functionResult }
-                        }
-                    }]
-                });
-
-                // The loop iterates, letting Gemini observe the function response and continue.
-            } else if (part?.text) {
-                // Reached final text output
-                let finalOutput = part.text;
-                if (actionTags.length > 0) {
-                    finalOutput = `${actionTags.join("")}${finalOutput}`;
-                }
-                return finalOutput;
-            } else {
-                return "🤔 I'm not sure what to say.";
+            if (fnCall.name === "schedulePickup") {
+                functionResult = { status: "driver_dispatched", material: fnCall.args.materialType };
+            } else if (fnCall.name === "openScanner") {
+                actionTags.push("[ACTION_SCAN]");
+                functionResult = { status: "camera_opened" };
+            } else if (fnCall.name === "openCart") {
+                actionTags.push("[ACTION_OPEN_CART]");
+                functionResult = { status: "cart_opened" };
+            } else if (fnCall.name === "viewProfile") {
+                actionTags.push("[ACTION_VIEW_PROFILE]");
+                functionResult = { status: "profile_opened", points: userStats?.points || 0 };
+            } else if (fnCall.name === "trackDriver") {
+                actionTags.push("[ACTION_TRACK_DRIVER]");
+                functionResult = { status: "map_opened_driver_location_synced" };
             }
+
+            // Append model's tool call thought to history
+            contents.push({ role: "model", parts: [{ functionCall: fnCall }] });
+
+            // Construct the correct functionResponse payload structure for Gemini REST API
+            contents.push({
+                role: "function",
+                parts: [{
+                    functionResponse: {
+                        name: fnCall.name,
+                        response: { name: fnCall.name, content: functionResult }
+                    }
+                }]
+            });
+
+        } else if (part?.text) {
+            // Reached final text output
+            let finalOutput = part.text;
+            if (actionTags.length > 0) {
+                finalOutput = `${actionTags.join("")}${finalOutput}`;
+            }
+            return finalOutput;
+        } else {
+            return "🤔 I'm not sure what to say.";
         }
+    }
     return "🔄 Agent reached iteration limit.";
 }
 
-// 语音转动作处理：使用截图中的 Gemini 3 Flash 模型
+// Voice Command Parser
 export async function processVoiceCommand(base64Audio: string, mimeType: string = "audio/mp4"): Promise<string> {
     const API_KEY = process.env.EXPO_PUBLIC_GEMINI_API_KEY || "";
     const models = TEXT_MODEL_FALLBACKS;

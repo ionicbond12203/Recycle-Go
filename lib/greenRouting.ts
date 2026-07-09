@@ -212,6 +212,9 @@ export async function fetchGreenRoute(
   let elevationGain = 0;
   let energyScore = 0;
   let standardEnergy = 0;
+  let standardDistance = 0;
+  let standardDuration = 0;
+  let standardElevationGain = 0;
 
   for (const stop of stops) {
     const { selected, standard } = await fetchBestGreenLeg(current, stop, apiKey);
@@ -225,6 +228,9 @@ export async function fetchGreenRoute(
     elevationGain += selected.elevationGain;
     energyScore += selected.energyScore;
     standardEnergy += standard.energyScore;
+    standardDistance += standard.distance;
+    standardDuration += standard.duration;
+    standardElevationGain += standard.elevationGain;
     current = stop;
   }
 
@@ -236,6 +242,9 @@ export async function fetchGreenRoute(
       elevationGain,
       energyScore,
       standardEnergy: Math.max(standardEnergy, energyScore),
+      standardDistance,
+      standardDuration,
+      standardElevationGain,
       mode: 'green',
     },
   };

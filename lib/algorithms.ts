@@ -12,6 +12,9 @@ export interface RouteMetrics {
     elevationGain: number; // meters
     energyScore: number; // Custom unit for comparison
     standardEnergy?: number; // The baseline standard mode energy score for comparison
+    standardDistance?: number;
+    standardDuration?: number;
+    standardElevationGain?: number;
     mode?: 'standard' | 'green';
 }
 
@@ -333,10 +336,17 @@ export async function solveRealTSP(
 
     // Run standard mode solve in the background to calculate its energy cost as the baseline for comparison
     let standardEnergy = totalEnergy;
+    let standardDistance = totalDist;
+    let standardDuration = totalDur;
+    let standardElevationGain = totalElevGain;
+
     if (mode === 'green' && destinations.length > 0) {
         try {
             const standardResult = await solveRealTSP(start, destinations, apiKey, 'standard');
             standardEnergy = standardResult.metrics.energyScore;
+            standardDistance = standardResult.metrics.distance;
+            standardDuration = standardResult.metrics.duration;
+            standardElevationGain = standardResult.metrics.elevationGain;
         } catch (e) {
             console.error("Failed to run standard TSP for comparison:", e);
         }
@@ -370,6 +380,9 @@ export async function solveRealTSP(
             elevationGain: totalElevGain,
             energyScore: totalEnergy,
             standardEnergy: standardEnergy,
+            standardDistance,
+            standardDuration,
+            standardElevationGain,
             mode
         }
     };
