@@ -211,6 +211,96 @@ export function solveExactTSP(
 }
 
 /**
+ * Calculates metrics (distance, duration, elevation gain, energy score) for a complete path permutation.
+ */
+export function calculatePathMetrics(
+    path: number[],
+    matrix: any,
+    elevations: Record<string, number>,
+    allPoints: Point[]
+): { dist: number, dur: number, elevGain: number, energy: number } {
+    let dist = 0;
+    let dur = 0;
+    let elevGain = 0;
+    let energy = 0;
+    
+    for (let i = 0; i < path.length - 1; i++) {
+        const curr = path[i];
+        const next = path[i+1];
+        const element = matrix.rows[curr]?.elements?.[next];
+        if (element && element.status === 'OK' && element.distance && element.duration) {
+            const d = element.distance.value;
+            const t = element.duration.value;
+            dist += d;
+            dur += t;
+            
+            const e1 = elevations[allPoints[curr].id];
+            const e2 = elevations[allPoints[next].id];
+            if (e1 !== undefined && e2 !== undefined) {
+                elevGain += Math.max(0, e2 - e1);
+            }
+            energy += calculateEnergyCost(d, t, e1 || 20, e2 || 20);
+        }
+    }
+    return { dist, dur, elevGain, energy };
+}
+
+/**
+ * Optimizes an open TSP path starting at index 0 using 2-Opt local search.
+ * It swaps subsegments and checks if the total cost is reduced.
+ */
+export function optimize2Opt(
+    initialPath: number[],
+    matrix: any,
+    elevations: Record<string, number>,
+    allPoints: Point[],
+    mode: 'standard' | 'green'
+): number[] {
+    let bestPath = [...initialPath];
+    let bestMetrics = calculatePathMetrics(bestPath, matrix, elevations, allPoints);
+    let bestCost = mode === 'green' ? bestMetrics.energy : bestMetrics.dist;
+    
+    let improved = true;
+    let iterations = 0;
+    const maxIterations = 200; // Safeguard against infinite loops
+    const n = initialPath.length;
+    
+    while (improved && iterations < maxIterations) {
+        improved = false;
+        iterations++;
+        
+        // Start from i = 1 because the start point (index 0) must remain fixed
+        for (let i = 1; i < n - 1; i++) {
+            for (let j = i + 1; j < n; j++) {
+                // Generate new path by reversing the subsegment from i to j
+                const newPath = [...bestPath];
+                let left = i;
+                let right = j;
+                while (left < right) {
+                    const temp = newPath[left];
+                    newPath[left] = newPath[right];
+                    newPath[right] = temp;
+                    left++;
+                    right--;
+                }
+                
+                const metrics = calculatePathMetrics(newPath, matrix, elevations, allPoints);
+                const cost = mode === 'green' ? metrics.energy : metrics.dist;
+                
+                if (cost < bestCost) {
+                    bestPath = newPath;
+                    bestCost = cost;
+                    improved = true;
+                    break; // Restart local search with the new best path
+                }
+            }
+            if (improved) break;
+        }
+    }
+    return bestPath;
+}
+
+/**
  * Solves TSP using real road matrix.
  * Mode: 'standard' (Distance) or 'green' (Energy)
  */
@@ -289,10 +379,11 @@ export async function solveRealTSP(
                 const d = element.distance.value;
                 const t = element.duration.value;
 
+                // Fix: Safely default elevation to 20 if API returned undefined to prevent NaN costs
+                const e1 = elevations[allPoints[currentIdx].id] ?? 20;
+                const e2 = elevations[allPoints[next].id] ?? 20;
                 let cost = d;
                 if (mode === 'green') {
-                    const e1 = elevations[allPoints[currentIdx].id];
-                    const e2 = elevations[allPoints[next].id];
                     cost = calculateEnergyCost(d, t, e1, e2);
                 }
 
@@ -311,17 +402,15 @@ export async function solveRealTSP(
             totalDist += chosenElement.distance.value;
             totalDur += chosenElement.duration.value;
 
-            const e1 = elevations[allPoints[currentIdx].id];
-            const e2 = elevations[allPoints[bestNext].id];
-            if (e1 !== undefined && e2 !== undefined) {
-                totalElevGain += Math.max(0, e2 - e1);
-            }
+            const e1 = elevations[allPoints[currentIdx].id] ?? 20;
+            const e2 = elevations[allPoints[bestNext].id] ?? 20;
+            totalElevGain += Math.max(0, e2 - e1);
 
             const stepEnergy = calculateEnergyCost(
                 chosenElement.distance.value,
                 chosenElement.duration.value,
-                e1 || 20,
-                e2 || 20
+                e1,
+                e2
             );
             totalEnergy += stepEnergy;
 
@@ -329,6 +418,17 @@ export async function solveRealTSP(
             unvisited.splice(unvisited.indexOf(bestNext), 1);
             currentIdx = bestNext;
         }
+
+        // Apply 2-Opt local optimization to solve the Nearest Neighbor "greedy trap"
+        console.log(`[ALGO-DEBUG] Applying 2-Opt optimization to initial NN path of length ${pathIdx.length}...`);
+        pathIdx = optimize2Opt(pathIdx, matrix, elevations, allPoints, mode);
+
+        // Recalculate metrics based on the optimized path
+        const optimizedMetrics = calculatePathMetrics(pathIdx, matrix, elevations, allPoints);
+        totalDist = optimizedMetrics.dist;
+        totalDur = optimizedMetrics.dur;
+        totalElevGain = optimizedMetrics.elevGain;
+        totalEnergy = optimizedMetrics.energy;
     }
 
     const solveTime = Date.now() - solveStart;
