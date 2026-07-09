@@ -1,7 +1,6 @@
 import { APP_KNOWLEDGE, retrieveKnowledgeContext } from "./knowledgeBase";
 
 const API_KEY = process.env.EXPO_PUBLIC_GEMINI_API_KEY || "";
-const TAVILY_KEY = process.env.EXPO_PUBLIC_TAVILY_API_KEY || "";
 const TEXT_MODEL_FALLBACKS = [
     "gemini-3.1-flash-lite",
     "gemini-2.5-flash-lite",
