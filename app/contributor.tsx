@@ -95,6 +95,7 @@ export default function ContributorPage() {
   const [loadingUpload, setLoadingUpload] = useState(false);
   const [isEcoBotOpen, setIsEcoBotOpen] = useState(false);
   const [isActive, setIsActive] = useState(false); // New: track if request is live
+  const isCompletingRef = React.useRef(false); // Guard: prevents polling from fighting handleVerifyTransaction
   const [shouldShowContributorTour, setShouldShowContributorTour] = useState(false);
   const [showContributorTour, setShowContributorTour] = useState(false);
   const [contributorTourIndex, setContributorTourIndex] = useState(0);
@@ -404,18 +405,34 @@ export default function ContributorPage() {
   }, [user, pendingTransaction]); // Refresh when user logs in or a transaction finishes
 
   // --- TRANSACTION LISTENER (Contributor) ---
+// --- TRANSACTION LISTENER (Contributor) ---
   useEffect(() => {
     if (!user) return;
 
     // 1. Initial Check
     const checkPending = async () => {
-      const { data } = await supabase.from('transactions').select('*').eq('contributor_id', user.id).eq('status', 'pending').order('created_at', { ascending: false }).limit(1).single();
-      if (data) setPendingTransaction(data);
+      // Skip polling while handleVerifyTransaction is running to avoid race conditions
+      if (isCompletingRef.current) return;
 
-      // Also check if contributor itself is active (waiting for collector)
-      const { data: contData } = await supabase.from('contributors').select('status').eq('id', user.id).single();
-      if (contData?.status === 'active') setIsActive(true);
-      else setIsActive(false);
+      const { data } = await supabase.from('transactions').select('*').eq('contributor_id', user.id).eq('status', 'pending').order('created_at', { ascending: false }).limit(1).single();
+      // Always sync pendingTransaction (set to null if none found)
+      setPendingTransaction(data ?? null);
+
+      // Also check if contributor itself is active/assigned (waiting for or en route by collector)
+      const { data: contData } = await supabase.from('contributors').select('status, collector_id').eq('id', user.id).single();
+      if (contData?.status === 'active') {
+        setIsActive(true);
+      } else if (contData?.status === 'assigned' && contData.collector_id) {
+        // Collector accepted — make sure we have the ID so tracking map works
+        setIsActive(true);
+        setCurrentCollectorId((prev: string | null) => prev || contData.collector_id);
+        // Auto-switch to tracking screen if still on cart/home
+        setCurrentScreen((prev: string) => (prev === 'cart' || prev === 'home') ? 'tracking' : prev);
+      } else if (contData?.status === 'completed') {
+        // Do nothing here — the status-watch channel handles completion flow
+      } else {
+        setIsActive(false);
+      }
     };
     checkPending();
 
@@ -529,8 +546,11 @@ export default function ContributorPage() {
             Alert.alert("Pickup Cancelled", "The collector is no longer assigned to this session.");
           }
         } else if (newStatus === 'idle') {
+          // Contributor's session fully ended (after verify or collector cancel)
           setIsActive(false);
           clearTrackingState();
+          // Navigate away from tracking screen if still on it
+          setCurrentScreen((prev: string) => prev === 'tracking' ? 'home' : prev);
         }
       })
       .subscribe();
@@ -763,6 +783,9 @@ export default function ContributorPage() {
   const handleVerifyTransaction = async () => {
     if (!user || !pendingTransaction) return;
 
+    // Block the polling loop from interfering while we run the multi-step DB update
+    isCompletingRef.current = true;
+
     try {
       // 1. Calculate Commissions
       const weight = Number(pendingTransaction.weight_kg);
@@ -838,7 +861,7 @@ export default function ContributorPage() {
         recycled_items: currentRecycled + totalItems
       }).eq('id', user.id);
 
-      // 6. Update Local State & UI
+      // 6. Update Local State & UI immediately before DB reset
       setGlobalStats((prev: typeof globalStats) => ({
         points: prev.points + earnedPoints,
         savedCO2: `${(((parseFloat(prev.savedCO2) || 0) + earnedCO2)).toFixed(2)}kg`,
@@ -847,19 +870,24 @@ export default function ContributorPage() {
 
       setPendingTransaction(null);
       setCart([]);
+      setIsActive(false);
 
       // Clear Tracking State using helper
       clearTrackingState();
+      // Navigate away from tracking screen immediately
+      setCurrentScreen('home');
 
       // Reset contributor status in DB to 'idle' so they can send a new request
       await supabase.from('contributors').update({ status: 'idle', collector_id: null }).eq('id', user.id);
 
-      setCurrentScreen('home');
       Alert.alert(t('actions.collectionVerified'), t('actions.youEarnedPoints').replace('{points}', earnedPoints.toString()).replace('{weight}', weight));
 
     } catch (e: any) {
       console.error("Verification failed:", e);
       Alert.alert(t('actions.error'), t('messages.failConfirm'));
+    } finally {
+      // Always re-enable polling after verification completes (success or failure)
+      isCompletingRef.current = false;
     }
   };
 

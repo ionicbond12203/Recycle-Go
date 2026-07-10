@@ -380,6 +380,11 @@ export default function CollectorHomeScreen() {
         });
       } else {
         // navigating or arrived: foreground tracking
+        // Also do an immediate one-shot location sync so contributor can see collector
+        // position right after acceptance (before the watcher fires its first update)
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
+          .then(loc => updateSupabaseLocation(loc.coords.latitude, loc.coords.longitude))
+          .catch(e => console.log('Immediate navigating sync failed:', e));
         startExternalModeLocationSync();
       }
     } else {
@@ -450,7 +455,9 @@ export default function CollectorHomeScreen() {
    * This is a fallback and auto-trigger for apartments/gated communities.
    */
   function checkArrivedThreshold(lat: number, lng: number) {
-    if ((appState === 'navigating' || appState === 'driving') && activeJob) {
+    // Only auto-arrive while actively DRIVING (not while in 'navigating' overview mode)
+    // This prevents premature job completion before the collector even starts moving
+    if (appState === 'driving' && activeJob) {
       const dist = getHaversineDistance(lat, lng, activeJob.latitude, activeJob.longitude);
       if (dist < 150) {
         console.log(`Auto-arrived! Distance to contributor: ${Math.round(dist)}m (< 150m)`);
