@@ -427,7 +427,7 @@ export default function ContributorPage() {
         setIsActive(true);
         setCurrentCollectorId((prev: string | null) => prev || contData.collector_id);
         // Auto-switch to tracking screen if still on cart/home
-        setCurrentScreen((prev: string) => (prev === 'cart' || prev === 'home') ? 'tracking' : prev);
+        setCurrentScreen((prev) => (prev === 'cart' || prev === 'home') ? 'tracking' : prev);
       } else if (contData?.status === 'completed') {
         // Do nothing here — the status-watch channel handles completion flow
       } else {
@@ -550,7 +550,7 @@ export default function ContributorPage() {
           setIsActive(false);
           clearTrackingState();
           // Navigate away from tracking screen if still on it
-          setCurrentScreen((prev: string) => prev === 'tracking' ? 'home' : prev);
+          setCurrentScreen((prev) => prev === 'tracking' ? 'home' : prev);
         }
       })
       .subscribe();
