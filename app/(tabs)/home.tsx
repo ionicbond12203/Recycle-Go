@@ -47,7 +47,7 @@ const { width, height } = Dimensions.get('window');
 const CAMERA_UPDATE_INTERVAL_MS = 900;
 const DRIVER_MARKER_UPDATE_INTERVAL_MS = 800;
 const SUPABASE_SYNC_INTERVAL_MS = 4000;
-const ROUTE_REFRESH_INTERVAL_MS = 30000;
+const ROUTE_REFRESH_INTERVAL_MS = 300000; // 5 minutes (reduced from 30 seconds to prevent high billing)
 const ROUTE_REFRESH_DISTANCE_M = 80;
 const TURN_DISTANCE_UPDATE_INTERVAL_MS = 900;
 const TURN_DISTANCE_DELTA_M = 15;
@@ -443,9 +443,12 @@ export default function CollectorHomeScreen() {
       routeOriginRef.current.longitude
     );
 
+    // Only refresh the route if:
+    // 1. The user has moved a significant distance (>= 80 meters) from the last route origin.
+    // 2. OR, 5 minutes have passed AND the user has moved at least slightly (> 10 meters) to prevent refreshing when completely stationary at a desk.
     if (
       distanceFromRouteOrigin >= ROUTE_REFRESH_DISTANCE_M ||
-      now - lastRouteRefreshRef.current >= ROUTE_REFRESH_INTERVAL_MS
+      (now - lastRouteRefreshRef.current >= ROUTE_REFRESH_INTERVAL_MS && distanceFromRouteOrigin > 10)
     ) {
       setStableRouteOrigin(coordinate);
     }
