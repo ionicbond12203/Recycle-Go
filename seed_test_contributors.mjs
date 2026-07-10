@@ -1,7 +1,7 @@
 import 'dotenv/config';
 
 /**
- * FYP Chapter 6 - Algorithm Test Data Seeder
+ * Algorithm Test Data Seeder
  * 
  * This script inserts test contributor locations into Supabase
  * for testing the Standard vs Green routing algorithms.
@@ -63,6 +63,21 @@ const SCENARIO_C = [
     { id: `${TEST_PREFIX}c3`, latitude: 3.1950, longitude: 101.7450, name: 'Test Point C3 - Wangsa Maju Valley (Flat)' },
     { id: `${TEST_PREFIX}c4`, latitude: 3.2100, longitude: 101.7550, name: 'Test Point C4 - Melawati Hill' },
     { id: `${TEST_PREFIX}c5`, latitude: 3.2050, longitude: 101.7580, name: 'Test Point C5 - Zooview Slope' },
+];
+
+// Scenario D: 15 points spread across different hills/valleys (High Density Hill Region)
+const SCENARIO_D = [
+    ...SCENARIO_C,
+    { id: `${TEST_PREFIX}d6`,  latitude: 3.1750, longitude: 101.7720, name: 'Test Point D6 - Ampang Heights Hill' },
+    { id: `${TEST_PREFIX}d7`,  latitude: 3.1650, longitude: 101.7800, name: 'Test Point D7 - Lembah Jaya Valley' },
+    { id: `${TEST_PREFIX}d8`,  latitude: 3.1850, longitude: 101.7900, name: 'Test Point D8 - Hulu Langat Pass' },
+    { id: `${TEST_PREFIX}d9`,  latitude: 3.1900, longitude: 101.7580, name: 'Test Point D9 - Beverly Heights Slope' },
+    { id: `${TEST_PREFIX}d10`, latitude: 3.1700, longitude: 101.7480, name: 'Test Point D10 - Ampang Jaya Flat' },
+    { id: `${TEST_PREFIX}d11`, latitude: 3.2000, longitude: 101.7700, name: 'Test Point D11 - Kemensah Heights Hill' },
+    { id: `${TEST_PREFIX}d12`, latitude: 3.1550, longitude: 101.7650, name: 'Test Point D12 - Ampang Point Area' },
+    { id: `${TEST_PREFIX}d13`, latitude: 3.2150, longitude: 101.7620, name: 'Test Point D13 - Melawati Valley' },
+    { id: `${TEST_PREFIX}d14`, latitude: 3.1800, longitude: 101.7500, name: 'Test Point D14 - Dataran Ukay' },
+    { id: `${TEST_PREFIX}d15`, latitude: 3.2020, longitude: 101.7820, name: 'Test Point D15 - Hulu Kelang Hill' },
 ];
 
 // ============================================================
@@ -142,17 +157,35 @@ async function seedContributors(points) {
 // Cleanup
 // ============================================================
 async function cleanup() {
-    console.log('\nCleaning up test data...\n');
+    console.log('\n⚠️  WARNING: This will DELETE ALL rows in contributors & scanned_items tables!');
+    console.log('    (Not just test data — everything will be wiped.)\n');
 
-    // Delete scanned_items for test contributors
-    await supabaseRequest('DELETE', 'scanned_items', null, `?contributor_id=like.${TEST_PREFIX}*`);
-    console.log('[OK] Deleted test scanned_items');
+    // Wait for user to confirm via stdin
+    const confirmed = await new Promise((resolve) => {
+        process.stdout.write('Type "yes" to confirm, anything else to abort: ');
+        process.stdin.setEncoding('utf8');
+        process.stdin.once('data', (input) => {
+            process.stdin.pause();
+            resolve(input.trim().toLowerCase() === 'yes');
+        });
+    });
 
-    // Delete test contributors
-    await supabaseRequest('DELETE', 'contributors', null, `?id=like.${TEST_PREFIX}*`);
-    console.log('[OK] Deleted test contributors');
+    if (!confirmed) {
+        console.log('\nAborted. No data was deleted.\n');
+        return;
+    }
 
-    console.log('\nCleanup complete!\n');
+    console.log('\nCleaning up ALL data...\n');
+
+    // Delete ALL scanned_items (remove filter so all rows are deleted)
+    await supabaseRequest('DELETE', 'scanned_items', null, '?id=gte.0');
+    console.log('[OK] Deleted ALL scanned_items');
+
+    // Delete ALL contributors
+    await supabaseRequest('DELETE', 'contributors', null, '?id=gte.0');
+    console.log('[OK] Deleted ALL contributors');
+
+    console.log('\n✅ Cleanup complete! Both tables are now empty.\n');
 }
 
 // ============================================================
@@ -161,7 +194,7 @@ async function cleanup() {
 const command = process.argv[2] || 'scenario_a';
 
 console.log('=============================================');
-console.log('  FYP Algorithm Test Data Seeder');
+console.log('  Algorithm Test Data Seeder');
 console.log(`  Command: ${command}`);
 console.log('=============================================');
 
@@ -193,14 +226,24 @@ switch (command) {
         console.log('\n[ALGO-BENCHMARK] logs will appear in Metro/Logcat.\n');
         break;
 
+    case 'scenario_d':
+        await seedContributors(SCENARIO_D);
+        console.log('Now open your Collector app (GPS spoofed near Bukit Antarabangsa) and press "Search".');
+        console.log('You should see 15 contributors spread across Bukit Antarabangsa hills.');
+        console.log('Add all 15 to queue, then press "Start Route".');
+        console.log('Switch between Standard/Green mode to see high density terrain path optimization.');
+        console.log('\n[ALGO-BENCHMARK] logs will appear in Metro/Logcat.\n');
+        break;
+
     case 'cleanup':
         await cleanup();
         break;
 
     default:
         console.log('Usage:');
-        console.log('  node seed_test_contributors.mjs scenario_a     (5 points - Ayer Keroh flat)');
-        console.log('  node seed_test_contributors.mjs scenario_b     (15 points - Ayer Keroh flat)');
-        console.log('  node seed_test_contributors.mjs scenario_c     (5 points - Bukit Antarabangsa hills)');
-        console.log('  node seed_test_contributors.mjs cleanup        (remove test data)');
+        console.log('  node seed_test_contributors.mjs scenario_a   (5 points - Ayer Keroh flat)');
+        console.log('  node seed_test_contributors.mjs scenario_b   (15 points - Ayer Keroh flat)');
+        console.log('  node seed_test_contributors.mjs scenario_c   (5 points - Bukit Antarabangsa hills)');
+        console.log('  node seed_test_contributors.mjs scenario_d   (15 points - Bukit Antarabangsa hills)');
+        console.log('  node seed_test_contributors.mjs cleanup      (DELETE ALL rows in both tables)');
 }

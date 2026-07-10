@@ -159,6 +159,16 @@ export default function CollectorHomeScreen() {
   });
 
   const [routeMetrics, setRouteMetrics] = useState<RouteMetrics | null>(null);
+  const handleRouteMetricsReady = React.useCallback((newMetrics: RouteMetrics) => {
+    setRouteMetrics(prev => {
+      if (!prev) return newMetrics;
+      return {
+        ...prev,
+        distance: newMetrics.distance,
+        duration: newMetrics.duration,
+      };
+    });
+  }, []);
   const [showInnovationModal, setShowInnovationModal] = useState(false);
   const {
     algorithmMode,
@@ -1358,7 +1368,7 @@ export default function CollectorHomeScreen() {
         googleMapsApiKey={GOOGLE_MAPS_API_KEY}
         onMarkerPress={handleMarkerPress}
         onRouteReady={setRouteInfo}
-        onRouteMetricsReady={setRouteMetrics}
+        onRouteMetricsReady={handleRouteMetricsReady}
       />
 
       <ChatModal
@@ -1387,7 +1397,10 @@ export default function CollectorHomeScreen() {
         visible={showDetailModal}
         job={activeJob}
         onClose={() => setShowDetailModal(false)}
-        onProcess={() => setShowDetailModal(false)}
+        onProcess={() => {
+          setShowDetailModal(false);
+          handleAddToQueue();
+        }}
         onReject={() => {
           setShowDetailModal(false);
           handleDeclineJob();

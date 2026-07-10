@@ -1,17 +1,17 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React from 'react';
-import { View, Text } from 'react-native';
+import { Text, View } from 'react-native';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import MapViewDirections from 'react-native-maps-directions';
 import Animated, {
   interpolate,
   useAnimatedStyle,
 } from 'react-native-reanimated';
+import type { RouteMetrics } from '../../lib/algorithms';
+import { fetchGreenRoute } from '../../lib/greenRouting';
 import type { CollectorAppState, Job, MapType } from '../../types';
 import type { AlgorithmMode, Coordinate, NavigationMode } from '../../types/collector';
-import { fetchGreenRoute } from '../../lib/greenRouting';
-import type { RouteMetrics } from '../../lib/algorithms';
 
 interface AnimatedMarkerProps {
   job: Job;
@@ -242,13 +242,13 @@ export default function CollectorMapLayer({
       {(appState === 'navigating' || appState === 'driving' || appState === 'arrived') && activeQueue.length > 0 && activeQueue.map((job: Job, index: number) => {
         const isCurrent = activeJob?.id === job.id;
         return (
-          <Marker 
-            key={job.id} 
-            coordinate={{ latitude: job.latitude, longitude: job.longitude }} 
+          <Marker
+            key={job.id}
+            coordinate={{ latitude: job.latitude, longitude: job.longitude }}
             title={job.address || `Stop ${index + 1}`}
           >
             <View style={[
-              styles.jobMarker, 
+              styles.jobMarker,
               isCurrent ? { backgroundColor: colors.primary } : { backgroundColor: '#777777', transform: [{ scale: 0.85 }] }
             ]}>
               {isCurrent ? (

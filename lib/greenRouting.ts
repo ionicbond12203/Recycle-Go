@@ -169,7 +169,6 @@ async function scoreCandidate(
 async function fetchBestGreenLeg(origin: Coordinate, destination: Coordinate, apiKey: string) {
   const rawCandidates = [
     ...(await fetchDirectionsCandidates(origin, destination, apiKey, 'standard')),
-    ...(await fetchDirectionsCandidates(origin, destination, apiKey, 'avoidHighways')),
   ];
 
   const seenPolylines = new Set<string>();

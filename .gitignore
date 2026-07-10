@@ -45,3 +45,6 @@ app-example
 
 # Large LLM model files
 assets/LLM/
+
+# PDF files
+*.pdf
