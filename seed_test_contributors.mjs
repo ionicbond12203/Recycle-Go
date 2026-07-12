@@ -7,8 +7,10 @@ import 'dotenv/config';
  * for testing the Standard vs Green routing algorithms.
  * 
  * Usage:
- *   node seed_test_contributors.mjs scenario_a     (5 points)
- *   node seed_test_contributors.mjs scenario_b     (15 points)
+ *   node seed_test_contributors.mjs scenario_a     (5 points - Ayer Keroh flat)
+ *   node seed_test_contributors.mjs scenario_b     (15 points - Ayer Keroh flat)
+ *   node seed_test_contributors.mjs scenario_c     (5 points - Bukit Antarabangsa hills)
+ *   node seed_test_contributors.mjs scenario_d     (15 points - Bukit Antarabangsa hills)
  *   node seed_test_contributors.mjs cleanup        (remove all test data)
  * 
  * All test contributors use IDs prefixed with "test_algo_" for easy cleanup.
