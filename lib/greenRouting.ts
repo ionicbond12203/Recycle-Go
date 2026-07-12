@@ -1,5 +1,5 @@
-import { calculateEnergyCost, type RouteMetrics } from './algorithms';
 import type { Coordinate } from '../types/collector';
+import { calculateEnergyCost, type RouteMetrics } from './algorithms';
 
 type RouteSource = 'standard' | 'avoidHighways';
 
@@ -71,7 +71,7 @@ function summarizeRoute(route: DirectionsRoute) {
   );
 }
 
-function sampleCoordinates(coordinates: Coordinate[], maxSamples = 24) {
+export function sampleCoordinates(coordinates: Coordinate[], maxSamples = 24) {
   if (coordinates.length <= maxSamples) return coordinates;
 
   const sampled: Coordinate[] = [];
@@ -83,7 +83,7 @@ function sampleCoordinates(coordinates: Coordinate[], maxSamples = 24) {
   return sampled;
 }
 
-async function fetchElevationGain(coordinates: Coordinate[], apiKey: string) {
+export async function fetchElevationGain(coordinates: Coordinate[], apiKey: string) {
   const samples = sampleCoordinates(coordinates);
   if (samples.length < 2) return 0;
 
@@ -108,9 +108,13 @@ async function fetchElevationGain(coordinates: Coordinate[], apiKey: string) {
 }
 
 function candidateEnergy(distance: number, duration: number, elevationGain: number, source: RouteSource) {
-  const baseEnergy = calculateEnergyCost(distance, duration, 0, elevationGain);
+  const rollingResistance = distance * 1.0;
+  const elevationPenalty = elevationGain * 25.0;
+  const idlePenalty = duration * 0.5;
   const localRoadFactor = source === 'avoidHighways' ? 0.82 : 1;
-  return baseEnergy * localRoadFactor;
+  // Only discount rolling resistance and idle penalty (lower speed = less aerodynamic drag + less congestion).
+  // Elevation penalty is gravity-based and unaffected by road type.
+  return (rollingResistance + idlePenalty) * localRoadFactor + elevationPenalty;
 }
 
 async function fetchDirectionsCandidates(
@@ -169,6 +173,7 @@ async function scoreCandidate(
 async function fetchBestGreenLeg(origin: Coordinate, destination: Coordinate, apiKey: string) {
   const rawCandidates = [
     ...(await fetchDirectionsCandidates(origin, destination, apiKey, 'standard')),
+    ...(await fetchDirectionsCandidates(origin, destination, apiKey, 'avoidHighways')),
   ];
 
   const seenPolylines = new Set<string>();
@@ -190,7 +195,7 @@ async function fetchBestGreenLeg(origin: Coordinate, destination: Coordinate, ap
   const standard = scored.find((candidate) => candidate.source === 'standard') || scored[0];
   const best = scored.reduce((currentBest, candidate) =>
     candidate.energyScore < currentBest.energyScore ? candidate : currentBest
-  , standard);
+    , standard);
 
   return { selected: best, standard };
 }

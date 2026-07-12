@@ -5,24 +5,25 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, AppStateStatus, Dimensions, Image, Linking, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import MapView from 'react-native-maps';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  useSharedValue, 
-  withRepeat, 
+  useSharedValue,
+  withRepeat,
   withTiming
 } from 'react-native-reanimated';
-import { useLanguage } from '../../contexts/LanguageContext';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import CollectorMapLayer from '../../components/collector/CollectorMapLayer';
 import CollectorRequestPopup from '../../components/collector/CollectorRequestPopup';
 import ContributorListModal from '../../components/collector/ContributorListModal';
 import InnovationVisualizerModal from '../../components/collector/InnovationVisualizerModal';
 import WeightVerificationModal from '../../components/collector/WeightVerificationModal';
 import ChatModal from '../../components/contributor/ChatModal';
-import JobDetailModal from '../../components/JobDetailModal';
 import EcoBot from '../../components/EcoBot';
+import JobDetailModal from '../../components/JobDetailModal';
 import { GameMechanics } from '../../constants/GameMechanics';
 import { useAuth } from '../../contexts/AuthContext';
+import { useLanguage } from '../../contexts/LanguageContext';
 import { useTheme } from '../../contexts/ThemeContext';
+import { getIconForManeuver, stripHtml } from '../../hooks/collector/collectorNavigationHelpers';
 import { useCollectorBackHandler } from '../../hooks/collector/useCollectorBackHandler';
 import { useCollectorChat } from '../../hooks/collector/useCollectorChat';
 import { useCollectorIdentity } from '../../hooks/collector/useCollectorIdentity';
@@ -32,7 +33,6 @@ import { useCollectorNavigation } from '../../hooks/collector/useCollectorNaviga
 import { useCollectorSafetyAdvisor } from '../../hooks/collector/useCollectorSafetyAdvisor';
 import { useCollectorStats } from '../../hooks/collector/useCollectorStats';
 import { useCollectorTransactions } from '../../hooks/collector/useCollectorTransactions';
-import { getIconForManeuver, stripHtml } from '../../hooks/collector/collectorNavigationHelpers';
 import { getHaversineDistance, Point, RouteMetrics, solveRealTSP } from '../../lib/algorithms';
 import { setBackgroundCollectorId, startBackgroundLocationTracking, stopBackgroundLocationTracking } from '../../lib/backgroundLocation';
 import { supabase } from '../../lib/supabase';
@@ -162,10 +162,21 @@ export default function CollectorHomeScreen() {
   const handleRouteMetricsReady = React.useCallback((newMetrics: RouteMetrics) => {
     setRouteMetrics(prev => {
       if (!prev) return newMetrics;
+      if (newMetrics.mode === 'green') {
+        // Green mode: update route metrics from per-leg green routing analysis
+        return {
+          ...prev,
+          distance: newMetrics.distance,
+          duration: newMetrics.duration,
+          elevationGain: newMetrics.elevationGain,
+          energyScore: newMetrics.energyScore,
+          standardEnergy: newMetrics.standardEnergy,
+        };
+      }
+      // Standard mode: only update path-sampled elevation for display consistency
       return {
         ...prev,
-        distance: newMetrics.distance,
-        duration: newMetrics.duration,
+        elevationGain: newMetrics.elevationGain,
       };
     });
   }, []);
@@ -1206,8 +1217,8 @@ export default function CollectorHomeScreen() {
         </TouchableOpacity>
       </View>
       <View style={[
-        styles.bottomSheetNav, 
-        { 
+        styles.bottomSheetNav,
+        {
           paddingBottom: insets.bottom + 10,
           backgroundColor: isDark ? '#1E201E' : '#FFF',
           borderColor: colors.border,
@@ -1220,8 +1231,8 @@ export default function CollectorHomeScreen() {
             <Text style={[styles.bottomTimeSmall, { color: colors.textSecondary }]}>{routeInfo ? (routeInfo.distance).toFixed(1) : 0} km remaining</Text>
           </View>
         </View>
-        <TouchableOpacity 
-          style={[styles.arrivedButtonSmall, { backgroundColor: colors.primary }]} 
+        <TouchableOpacity
+          style={[styles.arrivedButtonSmall, { backgroundColor: colors.primary }]}
           onPress={handleArrived}
         >
           <MaterialCommunityIcons name="map-marker-check" size={20} color="#fff" style={{ marginRight: 6 }} />
@@ -1331,13 +1342,13 @@ export default function CollectorHomeScreen() {
           <Text style={{ color: colors.textSecondary, textAlign: 'center', marginBottom: 20 }}>
             You saved ~{lastTransaction ? (lastTransaction.weight_kg * GameMechanics.POINTS.CO2_PER_KG).toFixed(1) : 2.5} kg of CO2 in this trip.
           </Text>
-          <TouchableOpacity 
-            style={[styles.doneButton, { backgroundColor: colors.primary }]} 
-            onPress={() => { 
-              setActiveJob(null); 
+          <TouchableOpacity
+            style={[styles.doneButton, { backgroundColor: colors.primary }]}
+            onPress={() => {
+              setActiveJob(null);
               setActiveQueue([]);
-              setLastTransaction(null); 
-              setAppState('idle'); 
+              setLastTransaction(null);
+              setAppState('idle');
             }}
           >
             <Text style={styles.doneButtonText}>Back to Dashboard</Text>
@@ -1450,7 +1461,7 @@ export default function CollectorHomeScreen() {
         {/* EcoBot / AI Trigger Button */}
         <View style={{ alignItems: 'flex-end' }}>
           {showSafetyTooltip && (
-            <TouchableOpacity 
+            <TouchableOpacity
               activeOpacity={0.9}
               style={[styles.safetyTooltip, { backgroundColor: isDark ? colors.card : '#FFF' }]}
               onPress={() => {
@@ -1462,9 +1473,9 @@ export default function CollectorHomeScreen() {
               <View style={[styles.tooltipArrow, { borderTopColor: isDark ? colors.card : '#FFF' }]} />
             </TouchableOpacity>
           )}
-          
-          <TouchableOpacity 
-            style={styles.floatingCircleBtn} 
+
+          <TouchableOpacity
+            style={styles.floatingCircleBtn}
             onPress={() => {
               setShowSafetyTooltip(false);
               setInitialEcoBotMsg(undefined);
@@ -1548,14 +1559,14 @@ export default function CollectorHomeScreen() {
 
 
 
-      <EcoBot 
-        visible={isEcoBotOpen} 
-        onClose={() => setIsEcoBotOpen(false)} 
+      <EcoBot
+        visible={isEcoBotOpen}
+        onClose={() => setIsEcoBotOpen(false)}
         initialMessage={initialEcoBotMsg}
-        userStats={{ 
-          points: balance, 
-          savedCO2: (totalWeight * GameMechanics.POINTS.CO2_PER_KG).toFixed(1), 
-          recycled: totalWeight.toFixed(1) 
+        userStats={{
+          points: balance,
+          savedCO2: (totalWeight * GameMechanics.POINTS.CO2_PER_KG).toFixed(1),
+          recycled: totalWeight.toFixed(1)
         }}
         onViewProfile={() => {
           setIsEcoBotOpen(false);
@@ -1810,7 +1821,7 @@ const styles = StyleSheet.create({
   truckIconContainer: { width: 80, height: 80, backgroundColor: 'rgba(56, 118, 29, 0.3)', borderRadius: 40, justifyContent: 'center', alignItems: 'center', marginBottom: 20 },
   distanceBadge: { position: 'absolute', top: 10, right: 10, backgroundColor: 'rgba(0,0,0,0.7)', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12 },
   distanceText: { color: '#fff', fontSize: 12, fontWeight: 'bold' },
-  
+
   // --- NEW PIN MARKER ---
   jobMarkerContainer: {
     alignItems: 'center',

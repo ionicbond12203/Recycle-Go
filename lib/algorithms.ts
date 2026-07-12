@@ -223,17 +223,17 @@ export function calculatePathMetrics(
     let dur = 0;
     let elevGain = 0;
     let energy = 0;
-    
+
     for (let i = 0; i < path.length - 1; i++) {
         const curr = path[i];
-        const next = path[i+1];
+        const next = path[i + 1];
         const element = matrix.rows[curr]?.elements?.[next];
         if (element && element.status === 'OK' && element.distance && element.duration) {
             const d = element.distance.value;
             const t = element.duration.value;
             dist += d;
             dur += t;
-            
+
             const e1 = elevations[allPoints[curr].id];
             const e2 = elevations[allPoints[next].id];
             if (e1 !== undefined && e2 !== undefined) {
@@ -259,16 +259,16 @@ export function optimize2Opt(
     let bestPath = [...initialPath];
     let bestMetrics = calculatePathMetrics(bestPath, matrix, elevations, allPoints);
     let bestCost = mode === 'green' ? bestMetrics.energy : bestMetrics.dist;
-    
+
     let improved = true;
     let iterations = 0;
     const maxIterations = 200; // Safeguard against infinite loops
     const n = initialPath.length;
-    
+
     while (improved && iterations < maxIterations) {
         improved = false;
         iterations++;
-        
+
         // Start from i = 1 because the start point (index 0) must remain fixed
         for (let i = 1; i < n - 1; i++) {
             for (let j = i + 1; j < n; j++) {
@@ -283,10 +283,10 @@ export function optimize2Opt(
                     left++;
                     right--;
                 }
-                
+
                 const metrics = calculatePathMetrics(newPath, matrix, elevations, allPoints);
                 const cost = mode === 'green' ? metrics.energy : metrics.dist;
-                
+
                 if (cost < bestCost) {
                     bestPath = newPath;
                     bestCost = cost;

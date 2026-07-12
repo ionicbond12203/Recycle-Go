@@ -9,7 +9,7 @@ import Animated, {
   useAnimatedStyle,
 } from 'react-native-reanimated';
 import type { RouteMetrics } from '../../lib/algorithms';
-import { fetchGreenRoute } from '../../lib/greenRouting';
+import { fetchElevationGain, fetchGreenRoute } from '../../lib/greenRouting';
 import type { CollectorAppState, Job, MapType } from '../../types';
 import type { AlgorithmMode, Coordinate, NavigationMode } from '../../types/collector';
 
@@ -295,7 +295,21 @@ export default function CollectorMapLayer({
           strokeWidth={appState === 'driving' && navigationMode === 'internal' ? 8 : 5}
           strokeColor={colors.mapRoute}
           mode="DRIVING"
-          onReady={(result) => { onRouteReady({ distance: result.distance, duration: result.duration }); }}
+          onReady={(result) => {
+            onRouteReady({ distance: result.distance, duration: result.duration });
+            // Compute path-sampled elevation for consistent measurement with Green mode
+            if (googleMapsApiKey && result.coordinates?.length > 1) {
+              fetchElevationGain(result.coordinates, googleMapsApiKey).then(elevGain => {
+                onRouteMetricsReady({
+                  distance: result.distance * 1000,
+                  duration: result.duration * 60,
+                  elevationGain: elevGain,
+                  energyScore: 0,
+                  mode: 'standard',
+                } as RouteMetrics);
+              }).catch(() => {});
+            }
+          }}
         />
       )}
     </MapView>
