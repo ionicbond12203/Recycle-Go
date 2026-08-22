@@ -11,6 +11,8 @@ interface UseCollectorNavigationOptions {
   setActiveQueue: Dispatch<SetStateAction<Job[]>>;
   setRouteMetrics: Dispatch<SetStateAction<RouteMetrics | null>>;
   setActiveJob: Dispatch<SetStateAction<Job | null>>;
+  onOptimizationSuccess?: () => void;
+  onOptimizationError?: (error: unknown) => void;
 }
 
 export function useCollectorNavigation({
@@ -20,6 +22,8 @@ export function useCollectorNavigation({
   setActiveQueue,
   setRouteMetrics,
   setActiveJob,
+  onOptimizationSuccess,
+  onOptimizationError,
 }: UseCollectorNavigationOptions) {
   const [algorithmMode, setAlgorithmMode] = useState<AlgorithmMode>('standard');
   const [algoToggleWidth, setAlgoToggleWidth] = useState(0);
@@ -27,6 +31,7 @@ export function useCollectorNavigation({
   const algorithmModeRef = useRef<AlgorithmMode>('standard');
   const algoToggleWidthRef = useRef(0);
   const algoDragStartRef = useRef(0);
+  const routeOptimizationInFlightRef = useRef(false);
 
   const getAlgoThumbTravel = () => Math.max(0, (algoToggleWidthRef.current - 8) / 2);
 
@@ -59,8 +64,9 @@ export function useCollectorNavigation({
   })).current;
 
   const reoptimizeRoute = async (mode: AlgorithmMode) => {
-    if (activeQueue.length < 2) return;
+    if (activeQueue.length < 2 || routeOptimizationInFlightRef.current) return;
 
+    routeOptimizationInFlightRef.current = true;
     const currentLocation = getCurrentLocation();
     const startPoint: Point = { id: 'start', latitude: currentLocation.latitude, longitude: currentLocation.longitude };
     try {
@@ -72,8 +78,12 @@ export function useCollectorNavigation({
       setActiveQueue(optimizedJobs);
       setRouteMetrics(result.metrics);
       setActiveJob(optimizedJobs[0]);
+      onOptimizationSuccess?.();
     } catch (err) {
       console.error("Optimization failed:", err);
+      onOptimizationError?.(err);
+    } finally {
+      routeOptimizationInFlightRef.current = false;
     }
   };
 

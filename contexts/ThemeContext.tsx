@@ -1,6 +1,6 @@
 // contexts/ThemeContext.tsx
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import React, { createContext, ReactNode, useContext, useEffect, useState } from 'react';
+import React, { createContext, ReactNode, useCallback, useContext, useEffect, useState } from 'react';
 import { useColorScheme as useRNColorScheme } from 'react-native';
 import { Colors, ColorScheme, ThemeColors } from '../constants/Colors';
 
@@ -21,11 +21,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const [theme, setThemeState] = useState<ColorScheme>('light');
     const [isLoading, setIsLoading] = useState(true);
 
-    // Load saved theme preference on mount
-    useEffect(() => {
-        loadTheme();
-    }, []);
-
     // Sync with system theme if no preference is saved
     useEffect(() => {
         if (!isLoading && systemTheme) {
@@ -37,7 +32,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         }
     }, [systemTheme, isLoading]);
 
-    const loadTheme = async () => {
+    const loadTheme = useCallback(async () => {
         try {
             const savedTheme = await AsyncStorage.getItem(THEME_STORAGE_KEY);
             if (savedTheme) {
@@ -50,7 +45,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         } finally {
             setIsLoading(false);
         }
-    };
+    }, [systemTheme]);
+
+    // Load saved theme preference on mount and when the system theme becomes available.
+    useEffect(() => {
+        loadTheme();
+    }, [loadTheme]);
 
     const setTheme = async (newTheme: ColorScheme) => {
         try {

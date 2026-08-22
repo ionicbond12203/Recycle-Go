@@ -2,6 +2,8 @@
 // Model: gemini-live-2.5-flash-native-audio
 // Protocol: Gemini Live WebSocket
 
+import { assertBillableGoogleApisEnabled } from './googleApiCostGuard';
+
 const API_KEY = process.env.EXPO_PUBLIC_GEMINI_API_KEY || "";
 const LIVE_URL = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.MultimodalLive?key=${API_KEY}`;
 
@@ -27,6 +29,8 @@ export class GeminiLiveClient {
 
     async connect() {
         if (this.isConnected) return;
+
+        assertBillableGoogleApisEnabled('gemini');
 
         return new Promise((resolve, reject) => {
             console.log("🔗 Connecting to Gemini Live WebSocket...");

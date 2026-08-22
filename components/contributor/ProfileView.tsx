@@ -1,23 +1,22 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React from "react";
-import { Alert, Dimensions, Image, Linking, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from "react-native";
+import { Alert, Image, Linking, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from "react-native";
 import { GameMechanics } from "../../constants/GameMechanics";
 import { useAuth } from "../../contexts/AuthContext";
 import { useLanguage } from "../../contexts/LanguageContext";
 import { useTheme } from "../../contexts/ThemeContext";
+import { getProfileAvatarUrl, getProfileDisplayName, getProfileEmail } from "../../lib/profileIdentity";
 import LanguageSwitcher from "../LanguageSwitcher";
-
-const { width } = Dimensions.get("window");
+import type { ContributorStats } from "../../types/contributor";
 
 interface ProfileViewProps {
-    stats: { points: number; savedCO2: string; recycled: string };
-    user: any;
+    stats: ContributorStats;
     onViewHistory: () => void;
     onReplayOnboarding: () => void;
 }
 
-export default function ProfileView({ stats, user, onViewHistory, onReplayOnboarding }: ProfileViewProps) {
+export default function ProfileView({ stats, onViewHistory, onReplayOnboarding }: ProfileViewProps) {
     const { t } = useLanguage();
     const router = useRouter(); // Initialize router
     const { colors, isDark, toggleTheme } = useTheme();
@@ -58,23 +57,29 @@ export default function ProfileView({ stats, user, onViewHistory, onReplayOnboar
         );
     };
 
-    // User Display Name
-    const displayName = profile?.full_name || user?.email?.split('@')[0] || "User";
+    const displayName = getProfileDisplayName(profile);
+    const displayEmail = getProfileEmail(profile);
+    const avatarUrl = getProfileAvatarUrl(profile);
     const displayRole = profile?.role ? t(`auth.roles.${profile.role}`) : "Contributor";
 
     return (
         <ScrollView style={[styles.container, { backgroundColor: colors.background }]} contentContainerStyle={{ paddingBottom: 100 }}>
             {/* User requested "My Profile" title to match user name */}
-            <Text style={[styles.screenTitle, { color: colors.text }]}>{displayName}</Text>
+            <Text style={[styles.screenTitle, { color: colors.text }]}>{displayName || 'Loading profile...'}</Text>
 
             {/* Header Profile Card */}
             <View style={styles.profileHeader}>
                 <Image
-                    source={{ uri: user?.user_metadata?.avatar_url || "https://i.pravatar.cc/150?img=12" }}
+                    source={{ uri: avatarUrl || "https://i.pravatar.cc/150?img=12" }}
                     style={styles.avatarLarge}
                 />
                 <View style={styles.profileInfo}>
-                    <Text style={[styles.userName, { color: colors.text }]}>{displayName}</Text>
+                    <Text style={[styles.userName, { color: colors.text }]}>{displayName || 'Loading profile...'}</Text>
+                    {!!displayEmail && (
+                        <Text style={[styles.userEmail, { color: colors.textSecondary }]} numberOfLines={1}>
+                            {displayEmail}
+                        </Text>
+                    )}
                     <View style={styles.roleBadge}>
                         <Text style={styles.roleText}>{displayRole}</Text>
                     </View>
@@ -207,6 +212,7 @@ const styles = StyleSheet.create({
     avatarLarge: { width: 80, height: 80, borderRadius: 40, marginRight: 20, borderWidth: 3, borderColor: '#fff', shadowColor: "#000", shadowOpacity: 0.1, shadowRadius: 5 },
     profileInfo: { justifyContent: 'center' },
     userName: { fontSize: 22, fontWeight: '700' },
+    userEmail: { fontSize: 13, marginTop: 2, maxWidth: 220 },
     roleBadge: { backgroundColor: '#E8F5E9', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, alignSelf: 'flex-start', marginTop: 5 },
     roleText: { color: '#38761D', fontWeight: '600', fontSize: 12 },
 

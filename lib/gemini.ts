@@ -1,4 +1,5 @@
 import { APP_KNOWLEDGE, retrieveKnowledgeContext } from "./knowledgeBase";
+import { assertBillableGoogleApisEnabled, fetchGoogleGemini } from "./googleApiCostGuard";
 
 const API_KEY = process.env.EXPO_PUBLIC_GEMINI_API_KEY || "";
 const TEXT_MODEL_FALLBACKS = [
@@ -50,7 +51,7 @@ export async function askGemini(prompt: string, history: ChatMessage[] = []): Pr
     };
 
     try {
-        const response = await fetch(url, {
+        const response = await fetchGoogleGemini(url, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
@@ -74,9 +75,6 @@ export async function askGemini(prompt: string, history: ChatMessage[] = []): Pr
     }
 }
 
-// Streaming endpoint for token-by-token responses
-const GEMINI_STREAM_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:streamGenerateContent?alt=sse&key=${API_KEY}`;
-
 /**
  * Stream a response from Gemini token-by-token using XHR (React Native compatible).
  * Uses XMLHttpRequest readyState 3 (LOADING) for incremental reading since
@@ -96,6 +94,12 @@ export function askGeminiStream(
         const fallback = "⚠️ I need a brain! Please set EXPO_PUBLIC_GEMINI_API_KEY in your .env file.";
         onChunk(fallback);
         return Promise.resolve(fallback);
+    }
+
+    try {
+        assertBillableGoogleApisEnabled('gemini');
+    } catch (error) {
+        return Promise.reject(error);
     }
 
     const historyContext = history.map(m => `${m.sender === 'user' ? 'User' : 'Assistant'}: ${m.text}`).join('\n');
@@ -150,7 +154,7 @@ export function askGeminiStream(
                             accumulated += textDelta;
                             onChunk(textDelta);
                         }
-                    } catch (e) {
+                    } catch {
                         // Reset lastIndex back so we read this part again when more data arrives
                         lastIndex -= line.length + 1;
                     }
@@ -341,7 +345,7 @@ APP FACTS:
         for (const modelId of models) {
             try {
                 const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${API_KEY}`;
-                response = await fetch(url, {
+                response = await fetchGoogleGemini(url, {
                     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
                 });
                 data = await response.json();
@@ -463,7 +467,7 @@ Return ONLY a valid JSON object in this exact format:
         };
 
         try {
-            const response = await fetch(url, {
+            const response = await fetchGoogleGemini(url, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(payload)

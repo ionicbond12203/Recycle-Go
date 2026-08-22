@@ -1,5 +1,10 @@
 // lib/algorithms.ts
 
+import { fetchGoogleDistanceMatrix, fetchGoogleElevation } from './googleApiCostGuard';
+import { getHaversineDistance } from '../domain/geo/distance';
+
+export { getHaversineDistance };
+
 export interface Point {
     id: string | number;
     latitude: number;
@@ -21,80 +26,28 @@ export interface RouteMetrics {
 /**
  * Calculates the Haversine distance for initial filtering (Free).
  */
-export function getHaversineDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
-    const R = 6371e3;
-    const f1 = (lat1 * Math.PI) / 180;
-    const f2 = (lat2 * Math.PI) / 180;
-    const df = ((lat2 - lat1) * Math.PI) / 180;
-    const dl = ((lon2 - lon1) * Math.PI) / 180;
-
-    const a = Math.sin(df / 2) * Math.sin(df / 2) +
-        Math.cos(f1) * Math.cos(f2) * Math.sin(dl / 2) * Math.sin(dl / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-
-    return R * c;
-}
-
 /**
  * Fetches real road distance and duration matrix from Google.
  * Automatically batches requests to stay under 100-element API limit.
+ * Kept private so billable Matrix calls can only originate from route solving.
  */
-export async function fetchRoadMatrix(points: Point[], apiKey: string): Promise<any> {
-    const n = points.length;
-    const totalElements = n * n;
-    const destinations = points.map(p => `${p.latitude},${p.longitude}`).join('|');
-
-    // If under 100 elements, single request (original behavior)
-    if (totalElements <= 100) {
-        const origins = points.map(p => `${p.latitude},${p.longitude}`).join('|');
-        const url = `https://maps.googleapis.com/maps/api/distancematrix/json?origins=${origins}&destinations=${origins}&key=${apiKey}`;
-        const response = await fetch(url);
-        return response.json();
-    }
-
-    // Batch: split origins into chunks where chunkSize * n <= 100
-    const chunkSize = Math.max(1, Math.floor(100 / n));
-    console.log(`[ALGO-DEBUG] Batching matrix: ${n} points, ${totalElements} elements, chunk size: ${chunkSize}`);
-
-    const allRows: any[] = [];
-
-    for (let i = 0; i < n; i += chunkSize) {
-        const originSlice = points.slice(i, i + chunkSize);
-        const origins = originSlice.map(p => `${p.latitude},${p.longitude}`).join('|');
-        const url = `https://maps.googleapis.com/maps/api/distancematrix/json?origins=${origins}&destinations=${destinations}&key=${apiKey}`;
-
-        const response = await fetch(url);
-        const data = await response.json();
-
-        if (data.status !== 'OK') {
-            // Return the error for the validation layer to handle
-            return data;
-        }
-
-        allRows.push(...data.rows);
-    }
-
-    // Reconstruct the full matrix response
-    return {
-        status: 'OK',
-        rows: allRows,
-        origin_addresses: allRows.map(() => ''),
-        destination_addresses: points.map(() => ''),
-    };
+async function fetchRoadMatrix(points: Point[], apiKey: string): Promise<any> {
+    return fetchGoogleDistanceMatrix(points, apiKey);
 }
 
 /**
  * Fetches elevation data for coordinate points from Google.
  */
 export async function fetchElevations(points: Point[], apiKey: string): Promise<Record<string, number>> {
-    const locations = points.map(p => `${p.latitude},${p.longitude}`).join('|');
-    const url = `https://maps.googleapis.com/maps/api/elevation/json?locations=${locations}&key=${apiKey}`;
-    const response = await fetch(url);
-    const data = await response.json();
+    const data = await fetchGoogleElevation(points, apiKey);
+
+    if (data?.status !== 'OK' || !Array.isArray(data.results)) {
+        throw new Error(`Elevation API error: ${data?.status || 'No response'}`);
+    }
 
     const elevationMap: Record<string, number> = {};
     points.forEach((p, i) => {
-        elevationMap[p.id] = data.results[i].elevation;
+        elevationMap[p.id] = data.results[i]?.elevation;
     });
     return elevationMap;
 }
@@ -300,6 +253,83 @@ export function optimize2Opt(
     return bestPath;
 }
 
+interface RouteSolution {
+    pathIdx: number[];
+    totalDist: number;
+    totalDur: number;
+    totalElevGain: number;
+    totalEnergy: number;
+}
+
+/**
+ * Pure route optimization over data that has already been fetched.
+ * Running both standard and green comparisons therefore does not call an API twice.
+ */
+function solveRouteFromMatrix(
+    matrix: any,
+    elevations: Record<string, number>,
+    allPoints: Point[],
+    mode: 'standard' | 'green'
+): RouteSolution {
+    const n = allPoints.length;
+
+    if (n <= 9) {
+        console.log(`[ALGO-DEBUG] Solving TSP exactly using Brute Force for ${n} points...`);
+        return solveExactTSP(matrix, elevations, allPoints, mode);
+    }
+
+    console.log(`[ALGO-DEBUG] Solving TSP using Nearest Neighbor fallback for ${n} points...`);
+    const unvisited = [...Array(n).keys()].slice(1);
+    const initialPath = [0];
+    let currentIdx = 0;
+
+    while (unvisited.length > 0) {
+        let bestNext = -1;
+        let bestCost = Infinity;
+
+        for (const next of unvisited) {
+            const element = matrix.rows[currentIdx]?.elements?.[next];
+            if (!element || element.status !== 'OK' || !element.distance || !element.duration) {
+                continue;
+            }
+
+            const distance = element.distance.value;
+            const duration = element.duration.value;
+            const elevationFrom = elevations[allPoints[currentIdx].id] ?? 20;
+            const elevationTo = elevations[allPoints[next].id] ?? 20;
+            const cost = mode === 'green'
+                ? calculateEnergyCost(distance, duration, elevationFrom, elevationTo)
+                : distance;
+
+            if (cost < bestCost) {
+                bestCost = cost;
+                bestNext = next;
+            }
+        }
+
+        if (bestNext === -1) {
+            console.warn(`[ALGO-DEBUG] No reachable point from index ${currentIdx}, stopping NN search`);
+            break;
+        }
+
+        initialPath.push(bestNext);
+        unvisited.splice(unvisited.indexOf(bestNext), 1);
+        currentIdx = bestNext;
+    }
+
+    console.log(`[ALGO-DEBUG] Applying 2-Opt optimization to initial NN path of length ${initialPath.length}...`);
+    const pathIdx = optimize2Opt(initialPath, matrix, elevations, allPoints, mode);
+    const metrics = calculatePathMetrics(pathIdx, matrix, elevations, allPoints);
+
+    return {
+        pathIdx,
+        totalDist: metrics.dist,
+        totalDur: metrics.dur,
+        totalElevGain: metrics.elevGain,
+        totalEnergy: metrics.energy,
+    };
+}
+
 /**
  * Solves TSP using real road matrix.
  * Mode: 'standard' (Distance) or 'green' (Energy)
@@ -310,6 +340,13 @@ export async function solveRealTSP(
     apiKey: string,
     mode: 'standard' | 'green'
 ): Promise<{ path: Point[], metrics: RouteMetrics }> {
+    if (!apiKey) {
+        throw new Error('Google Maps API key is missing');
+    }
+    if (destinations.length === 0) {
+        throw new Error('At least one destination is required to calculate a route');
+    }
+
     // ======= FYP BENCHMARK: Start Timer =======
     const benchmarkStart = Date.now();
 
@@ -342,115 +379,27 @@ export async function solveRealTSP(
     const elevTime = Date.now() - elevStart;
 
     const solveStart = Date.now();
+    const solution = solveRouteFromMatrix(matrix, elevations, allPoints, mode);
+    const {
+        pathIdx,
+        totalDist,
+        totalDur,
+        totalElevGain,
+        totalEnergy,
+    } = solution;
 
-    const n = allPoints.length;
-    let pathIdx: number[] = [];
-    let totalDist = 0;
-    let totalDur = 0;
-    let totalElevGain = 0;
-    let totalEnergy = 0;
-
-    // Use exact brute force search for smaller queues (<= 9 points) to guarantee global optimality.
-    // Use greedy Nearest Neighbor fallback for larger queues to avoid UI thread lag.
-    if (n <= 9) {
-        console.log(`[ALGO-DEBUG] Solving TSP exactly using Brute Force for ${n} points...`);
-        const exactResult = solveExactTSP(matrix, elevations, allPoints, mode);
-        pathIdx = exactResult.pathIdx;
-        totalDist = exactResult.totalDist;
-        totalDur = exactResult.totalDur;
-        totalElevGain = exactResult.totalElevGain;
-        totalEnergy = exactResult.totalEnergy;
-    } else {
-        console.log(`[ALGO-DEBUG] Solving TSP using Nearest Neighbor fallback for ${n} points...`);
-        const unvisited = [...Array(n).keys()].slice(1);
-        let currentIdx = 0;
-        pathIdx.push(0);
-
-        while (unvisited.length > 0) {
-            let bestNext = -1;
-            let bestCost = Infinity;
-
-            for (const next of unvisited) {
-                const element = matrix.rows[currentIdx]?.elements?.[next];
-                if (!element || element.status !== 'OK' || !element.distance || !element.duration) {
-                    continue;
-                }
-
-                const d = element.distance.value;
-                const t = element.duration.value;
-
-                // Fix: Safely default elevation to 20 if API returned undefined to prevent NaN costs
-                const e1 = elevations[allPoints[currentIdx].id] ?? 20;
-                const e2 = elevations[allPoints[next].id] ?? 20;
-                let cost = d;
-                if (mode === 'green') {
-                    cost = calculateEnergyCost(d, t, e1, e2);
-                }
-
-                if (cost < bestCost) {
-                    bestCost = cost;
-                    bestNext = next;
-                }
-            }
-
-            if (bestNext === -1) {
-                console.warn(`[ALGO-DEBUG] No reachable point from index ${currentIdx}, stopping NN search`);
-                break;
-            }
-
-            const chosenElement = matrix.rows[currentIdx].elements[bestNext];
-            totalDist += chosenElement.distance.value;
-            totalDur += chosenElement.duration.value;
-
-            const e1 = elevations[allPoints[currentIdx].id] ?? 20;
-            const e2 = elevations[allPoints[bestNext].id] ?? 20;
-            totalElevGain += Math.max(0, e2 - e1);
-
-            const stepEnergy = calculateEnergyCost(
-                chosenElement.distance.value,
-                chosenElement.duration.value,
-                e1,
-                e2
-            );
-            totalEnergy += stepEnergy;
-
-            pathIdx.push(bestNext);
-            unvisited.splice(unvisited.indexOf(bestNext), 1);
-            currentIdx = bestNext;
-        }
-
-        // Apply 2-Opt local optimization to solve the Nearest Neighbor "greedy trap"
-        console.log(`[ALGO-DEBUG] Applying 2-Opt optimization to initial NN path of length ${pathIdx.length}...`);
-        pathIdx = optimize2Opt(pathIdx, matrix, elevations, allPoints, mode);
-
-        // Recalculate metrics based on the optimized path
-        const optimizedMetrics = calculatePathMetrics(pathIdx, matrix, elevations, allPoints);
-        totalDist = optimizedMetrics.dist;
-        totalDur = optimizedMetrics.dur;
-        totalElevGain = optimizedMetrics.elevGain;
-        totalEnergy = optimizedMetrics.energy;
-    }
+    // The green comparison reuses the same fetched matrix and elevation data.
+    // It is a local computation only and cannot generate a second API request.
+    const standardSolution = mode === 'green'
+        ? solveRouteFromMatrix(matrix, elevations, allPoints, 'standard')
+        : solution;
+    const standardEnergy = standardSolution.totalEnergy;
+    const standardDistance = standardSolution.totalDist;
+    const standardDuration = standardSolution.totalDur;
+    const standardElevationGain = standardSolution.totalElevGain;
 
     const solveTime = Date.now() - solveStart;
     const totalTime = Date.now() - benchmarkStart;
-
-    // Run standard mode solve in the background to calculate its energy cost as the baseline for comparison
-    let standardEnergy = totalEnergy;
-    let standardDistance = totalDist;
-    let standardDuration = totalDur;
-    let standardElevationGain = totalElevGain;
-
-    if (mode === 'green' && destinations.length > 0) {
-        try {
-            const standardResult = await solveRealTSP(start, destinations, apiKey, 'standard');
-            standardEnergy = standardResult.metrics.energyScore;
-            standardDistance = standardResult.metrics.distance;
-            standardDuration = standardResult.metrics.duration;
-            standardElevationGain = standardResult.metrics.elevationGain;
-        } catch (e) {
-            console.error("Failed to run standard TSP for comparison:", e);
-        }
-    }
 
     // ======= FYP BENCHMARK: Log Results =======
     console.log('\n========================================');

@@ -2,9 +2,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { Language, translations } from '../i18n/translations';
 
-// Recursive type helper for nested keys (optional for strict typing, keeping simple for now)
-type Translations = typeof translations.en;
-
 interface LanguageContextType {
     language: Language;
     setLanguage: (lang: Language) => Promise<void>;

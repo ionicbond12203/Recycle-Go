@@ -1,10 +1,10 @@
-import { FontAwesome, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, AppStateStatus, Dimensions, Image, Linking, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, AppState, AppStateStatus, Dimensions, Linking, Text, TouchableOpacity, View } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
-import MapView from 'react-native-maps';
+import MapView, { type MapMarker } from 'react-native-maps';
 import {
   useSharedValue,
   withRepeat,
@@ -12,13 +12,24 @@ import {
 } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import CollectorMapLayer from '../../components/collector/CollectorMapLayer';
+import { InternalDrivingOverlay, NavigationOverviewPanel } from '../../components/collector/CollectorNavigationPanels';
 import CollectorRequestPopup from '../../components/collector/CollectorRequestPopup';
+import { ArrivedPanel, CompletedScreen, SearchingPanel, TripInProgressPanel } from '../../components/collector/CollectorStatusPanels';
+import { collectorHomeStyles as styles } from '../../components/collector/collectorHomeStyles';
 import ContributorListModal from '../../components/collector/ContributorListModal';
 import InnovationVisualizerModal from '../../components/collector/InnovationVisualizerModal';
 import WeightVerificationModal from '../../components/collector/WeightVerificationModal';
 import ChatModal from '../../components/contributor/ChatModal';
 import EcoBot from '../../components/EcoBot';
 import JobDetailModal from '../../components/JobDetailModal';
+import {
+  CAMERA_UPDATE_INTERVAL_MS,
+  DRIVER_MARKER_UPDATE_INTERVAL_MS,
+  DRIVING_VIEW_CONFIG,
+  SUPABASE_SYNC_INTERVAL_MS,
+  TURN_DISTANCE_DELTA_M,
+  TURN_DISTANCE_UPDATE_INTERVAL_MS,
+} from '../../constants/CollectorNavigation';
 import { GameMechanics } from '../../constants/GameMechanics';
 import { useAuth } from '../../contexts/AuthContext';
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -35,28 +46,23 @@ import { useCollectorStats } from '../../hooks/collector/useCollectorStats';
 import { useCollectorTransactions } from '../../hooks/collector/useCollectorTransactions';
 import { getHaversineDistance, Point, RouteMetrics, solveRealTSP } from '../../lib/algorithms';
 import { setBackgroundCollectorId, startBackgroundLocationTracking, stopBackgroundLocationTracking } from '../../lib/backgroundLocation';
+import {
+  fetchGoogleDirections,
+  getRouteStopLimit,
+  shouldNotifyBillableApiError,
+  shouldUseDistanceMatrix,
+} from '../../lib/googleApiCostGuard';
+import { shouldRefreshRoute } from '../../lib/routeRefreshPolicy';
 import { supabase } from '../../lib/supabase';
+import { findNearbyCollectorJobs } from '../../services/collector/collectorJobsService';
 import { CollectorAppState, Job, MapType, Transaction } from '../../types';
-import type { Coordinate, NavigationMode, NextTurn } from '../../types/collector';
+import type { Coordinate, NavigationMode, NextTurn, RouteStep } from '../../types/collector';
 
 
 // --- Configuration ---
 /** Google Maps API Key from environment variables. Essential for MapView and Directions API. */
 const GOOGLE_MAPS_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY!;
-const { width, height } = Dimensions.get('window');
-const CAMERA_UPDATE_INTERVAL_MS = 900;
-const DRIVER_MARKER_UPDATE_INTERVAL_MS = 800;
-const SUPABASE_SYNC_INTERVAL_MS = 4000;
-const ROUTE_REFRESH_INTERVAL_MS = 300000; // 5 minutes (reduced from 30 seconds to prevent high billing)
-const ROUTE_REFRESH_DISTANCE_M = 80;
-const TURN_DISTANCE_UPDATE_INTERVAL_MS = 900;
-const TURN_DISTANCE_DELTA_M = 15;
-
-// --- Navigation Config ---
-/** Configuration for the map camera when in driving mode (pitch, zoom, altitude). */
-const DRIVING_VIEW_CONFIG = GameMechanics.MAP.DRIVING_VIEW;
-
-// --- Styles ---
+const { height } = Dimensions.get('window');
 
 
 /**
@@ -79,7 +85,7 @@ export default function CollectorHomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const mapRef = useRef<MapView>(null);
-  const collectorMarkerRef = useRef<any>(null);
+  const collectorMarkerRef = useRef<MapMarker>(null);
   const { colors, isDark } = useTheme();
   const { t } = useLanguage();
   const { user } = useAuth();
@@ -119,6 +125,7 @@ export default function CollectorHomeScreen() {
    * Users can add multiple jobs to this queue before starting the route.
    */
   const [activeQueue, setActiveQueue] = useState<Job[]>([]);
+  const [showFullQueueRoute, setShowFullQueueRoute] = useState(false);
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [showContributorListModal, setShowContributorListModal] = useState(false);
 
@@ -134,7 +141,7 @@ export default function CollectorHomeScreen() {
   const [navigationMode, setNavigationMode] = useState<NavigationMode>('internal');
   // --- Real-time Navigation Logic ---
   /** Full list of maneuvers/steps for the current route leg. */
-  const routeStepsRef = useRef<any[]>([]);
+  const routeStepsRef = useRef<RouteStep[]>([]);
   /** Index of the current step in `routeStepsRef`. */
   const currentStepIndexRef = useRef(0);
   const latestDriverLocationRef = useRef<Coordinate>({ latitude: 3.1390, longitude: 101.6869 });
@@ -143,6 +150,7 @@ export default function CollectorHomeScreen() {
   const lastDriverMarkerUpdateRef = useRef(0);
   const lastSupabaseSyncRef = useRef(0);
   const lastRouteRefreshRef = useRef(0);
+  const routeCalculationInFlightRef = useRef(false);
   const smoothedHeadingRef = useRef(0);
   const lastTurnDistanceRef = useRef<number | null>(null);
   const lastTurnDistanceUpdateRef = useRef(0);
@@ -181,6 +189,15 @@ export default function CollectorHomeScreen() {
     });
   }, []);
   const [showInnovationModal, setShowInnovationModal] = useState(false);
+  const handleBillableRouteError = React.useCallback((error: unknown) => {
+    console.error('Billable route request failed:', error);
+    if (shouldNotifyBillableApiError(error)) {
+      Alert.alert(
+        'Google API cost protection',
+        error instanceof Error ? error.message : 'This route refresh was blocked to protect the session budget.'
+      );
+    }
+  }, []);
   const {
     algorithmMode,
     algoToggleWidth,
@@ -199,6 +216,8 @@ export default function CollectorHomeScreen() {
     setActiveQueue,
     setRouteMetrics,
     setActiveJob,
+    onOptimizationSuccess: () => setShowFullQueueRoute(true),
+    onOptimizationError: handleBillableRouteError,
   });
   const { isChatOpen, setIsChatOpen, messages, handleSendMessage } = useCollectorChat(activeJob, collectorId);
   const { balance, totalWeight } = useCollectorStats(collectorId);
@@ -257,11 +276,21 @@ export default function CollectorHomeScreen() {
       -1,
       false
     );
-  }, []);
+  }, [pulseValue]);
 
   // --- AppState tracking ---
   /** Tracks if app is returning from background to defer heavy operations */
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
+  const handleArrivedRef = useRef<() => void>(() => undefined);
+  const trackingActionsRef = useRef<{
+    startInternal: () => Promise<void>;
+    startExternal: () => Promise<void>;
+    stop: () => void;
+  }>({
+    startInternal: async () => {},
+    startExternal: async () => {},
+    stop: () => {},
+  });
   const [isReturningFromBackground, setIsReturningFromBackground] = useState(false);
 
   // --- Effects ---
@@ -303,7 +332,7 @@ export default function CollectorHomeScreen() {
               const distToContributor = getHaversineDistance(latitude, longitude, activeJob.latitude, activeJob.longitude);
               if (distToContributor < 150) {
                 console.log(`Arrived near contributor (${Math.round(distToContributor)}m) on returning from background.`);
-                handleArrived();
+                handleArrivedRef.current();
               }
             }
           } catch (e) {
@@ -322,7 +351,7 @@ export default function CollectorHomeScreen() {
     return () => {
       subscription.remove();
     };
-  }, [appState, navigationMode, collectorId]);
+  }, [activeJob, appState, navigationMode, updateSupabaseLocation]);
 
   /**
    * Effect: Location Permission & Initial Position
@@ -365,7 +394,7 @@ export default function CollectorHomeScreen() {
         // Fallback to a default location or just don't crash
       }
     })();
-  }, []);
+  }, [updateSupabaseLocation]);
 
   /**
    * Effect: Location Tracking Toggle
@@ -386,17 +415,17 @@ export default function CollectorHomeScreen() {
       if (appState === 'driving' && navigationMode === 'internal') {
         // Full foreground tracking with camera updates
         stopBackgroundLocationTracking();
-        startLocationTracking();
+        trackingActionsRef.current.startInternal();
       } else if (appState === 'driving' && navigationMode === 'external') {
         // BACKGROUND tracking for Google Maps navigation
-        stopLocationTracking();
+        trackingActionsRef.current.stop();
         startBackgroundLocationTracking().then(success => {
           if (success) {
             console.log('Background location tracking enabled');
           } else {
             // Fallback to foreground tracking
             console.log('Background tracking failed, using foreground fallback');
-            startExternalModeLocationSync();
+            trackingActionsRef.current.startExternal();
           }
         });
       } else {
@@ -406,18 +435,18 @@ export default function CollectorHomeScreen() {
         Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
           .then(loc => updateSupabaseLocation(loc.coords.latitude, loc.coords.longitude))
           .catch(e => console.log('Immediate navigating sync failed:', e));
-        startExternalModeLocationSync();
+        trackingActionsRef.current.startExternal();
       }
     } else {
-      stopLocationTracking();
+      trackingActionsRef.current.stop();
       stopBackgroundLocationTracking();
     }
 
     return () => {
-      stopLocationTracking();
+      trackingActionsRef.current.stop();
       stopBackgroundLocationTracking();
     };
-  }, [appState, navigationMode, collectorId]);
+  }, [appState, navigationMode, collectorId, updateSupabaseLocation]);
 
   // --- Helpers ---
 
@@ -447,6 +476,8 @@ export default function CollectorHomeScreen() {
   };
 
   const maybeRefreshRouteOrigin = (coordinate: Coordinate, now: number) => {
+    if (appState !== 'driving' || !activeJob) return;
+
     const distanceFromRouteOrigin = getHaversineDistance(
       coordinate.latitude,
       coordinate.longitude,
@@ -454,13 +485,12 @@ export default function CollectorHomeScreen() {
       routeOriginRef.current.longitude
     );
 
-    // Only refresh the route if:
-    // 1. The user has moved a significant distance (>= 80 meters) from the last route origin.
-    // 2. OR, 5 minutes have passed AND the user has moved at least slightly (> 10 meters) to prevent refreshing when completely stationary at a desk.
-    if (
-      distanceFromRouteOrigin >= ROUTE_REFRESH_DISTANCE_M ||
-      (now - lastRouteRefreshRef.current >= ROUTE_REFRESH_INTERVAL_MS && distanceFromRouteOrigin > 10)
-    ) {
+    const elapsedSinceRefresh = now - lastRouteRefreshRef.current;
+
+    // Route APIs are billable. Never refresh more than once per minute, even if
+    // GPS updates arrive every few seconds. Force a refresh after five minutes
+    // only when the collector has actually moved.
+    if (shouldRefreshRoute(elapsedSinceRefresh, distanceFromRouteOrigin)) {
       setStableRouteOrigin(coordinate);
     }
   };
@@ -558,6 +588,12 @@ export default function CollectorHomeScreen() {
       }
     );
     setLocationSubscription(sub);
+  };
+
+  trackingActionsRef.current = {
+    startInternal: startLocationTracking,
+    startExternal: startExternalModeLocationSync,
+    stop: stopLocationTracking,
   };
 
   /**
@@ -669,88 +705,17 @@ export default function CollectorHomeScreen() {
     }
 
     try {
-      // 2. Fetch Active Contributors OR ones already assigned to this collector
-      // Simplified query to avoid nested AND inside OR for better compatibility
-      const { data: rawContributors, error } = await supabase
-        .from('contributors')
-        .select('*')
-        .or(`status.eq.active,collector_id.eq.${collectorId}`)
-        .limit(50);
+      const processedJobs = await findNearbyCollectorJobs({
+        collectorId,
+        origin: freshRegion,
+      });
 
-      // Filter locally to ensure we only get 'active' OR 'assigned to ME'
-      const contributors = (rawContributors || []).filter((c: any) =>
-        c.status === 'active' || (c.status === 'assigned' && c.collector_id === collectorId)
-      );
-
-      if (error) throw error;
-
-      if (!contributors || contributors.length === 0) {
-        Alert.alert("No contributors found", "There are no active contributors online right now.");
-        setAppState('idle');
-        return;
-      }
-
-      const processedJobs: Job[] = [];
-      const MAX_DISTANCE_METERS = 10000; // 10km radius
-
-      for (const c of contributors) {
-        // Skip self if testing on same device/account (optional but good practice)
-        if (c.id === collectorId) continue;
-
-        const dist = getHaversineDistance(freshRegion.latitude, freshRegion.longitude, c.latitude, c.longitude);
-        if (dist > MAX_DISTANCE_METERS) continue;
-
-        // Fetch profile
-        let phone = '';
-        let contributorName = 'Contributor';
-        let contributorAvatar = '';
-
-        // Optimisation: Could allow null profile if just showing map pins, but we want details
-        const { data: profile } = await supabase.from('profiles').select('contact_number, full_name, avatar_url').eq('id', c.id).single();
-        if (profile) {
-          phone = profile.contact_number;
-          contributorName = profile.full_name || 'Contributor';
-          contributorAvatar = profile.avatar_url;
-        }
-
-        // Fetch real waste types from scanned_items
-        let wasteType: string[] = [];
-        const { data: scannedItems } = await supabase
-          .from('scanned_items')
-          .select('material')
-          .eq('contributor_id', c.id)
-          .is('transaction_id', null) // only pending (unlinked) items
-          .limit(10);
-        if (scannedItems && scannedItems.length > 0) {
-          // Deduplicate materials, show up to 3
-          const uniqueMaterials = [...new Set(scannedItems.map((i: any) => i.material).filter(Boolean))];
-          wasteType = uniqueMaterials.slice(0, 3) as string[];
-        }
-
-        processedJobs.push({
-          id: c.id,
-          latitude: c.latitude,
-          longitude: c.longitude,
-          address: "Tap to view address",
-          wasteType,
-          status: 'pending',
-          distanceLabel: dist > 1000 ? `${(dist / 1000).toFixed(1)} km` : `${Math.round(dist)} m`,
-          rawDistance: dist,
-          phoneNumber: phone,
-          contributorName: contributorName,
-          contributorAvatar: contributorAvatar
-        });
-      }
-
-      // 3. Check if any jobs remain after filtering
       if (processedJobs.length === 0) {
-        Alert.alert("No jobs nearby", "Access contributors found, but they are too far away (>50km).");
+        Alert.alert("No jobs nearby", "There are no active contributors within 10 km.");
         setAppState('idle');
         return;
       }
 
-      // 4. Sort and Set
-      processedJobs.sort((a, b) => a.rawDistance - b.rawDistance);
       setAvailableJobs(processedJobs);
 
       // Resolve addresses for all jobs in parallel
@@ -763,9 +728,9 @@ export default function CollectorHomeScreen() {
         setShowContributorListModal(true);
       }, 1500);
 
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Search Error:", err);
-      Alert.alert("Error", err.message || "Failed to search for jobs.");
+      Alert.alert("Error", err instanceof Error ? err.message : "Failed to search for jobs.");
       setAppState('idle');
     }
   };
@@ -779,6 +744,16 @@ export default function CollectorHomeScreen() {
 
   const handleAddToQueue = () => {
     if (!activeJob) return;
+
+    const alreadyQueued = activeQueue.some((job: Job) => job.id === activeJob.id);
+    const routeStopLimit = getRouteStopLimit();
+    if (!alreadyQueued && activeQueue.length >= routeStopLimit) {
+      Alert.alert(
+        'Google API cost protection',
+        `This build allows at most ${routeStopLimit} route stops. Increase EXPO_PUBLIC_GOOGLE_ROUTE_STOP_LIMIT only with matching API quotas.`
+      );
+      return;
+    }
 
     // Add to queue if not already there
     setActiveQueue((prev: Job[]) => {
@@ -809,13 +784,23 @@ export default function CollectorHomeScreen() {
    * 4. Auto-accepts the first job in the new sequence.
    */
   const handleStartRoute = () => {
+    if (routeCalculationInFlightRef.current) {
+      return;
+    }
+
     const routeJobs = getRouteJobs();
 
     if (routeJobs.length === 0) {
       return;
     }
 
-    if (routeJobs.length === 1) {
+    if (routeJobs.length > getRouteStopLimit()) {
+      Alert.alert('Google API cost protection', `This route exceeds the ${getRouteStopLimit()}-stop session safety limit.`);
+      return;
+    }
+
+    if (!shouldUseDistanceMatrix(routeJobs.length)) {
+      setShowFullQueueRoute(false);
       handleAcceptJob(routeJobs[0]);
       return;
     }
@@ -825,6 +810,7 @@ export default function CollectorHomeScreen() {
     const startPoint: Point = { id: 'start', latitude: currentLocation.latitude, longitude: currentLocation.longitude };
 
     // Set a loading state before starting async optimization
+    routeCalculationInFlightRef.current = true;
     setAppState('searching');
 
     solveRealTSP(startPoint, routeJobs, GOOGLE_MAPS_API_KEY, algorithmMode)
@@ -836,18 +822,31 @@ export default function CollectorHomeScreen() {
 
         setActiveQueue(optimizedJobs);
         setRouteMetrics(result.metrics); // Store for research display
+        setShowFullQueueRoute(true);
         handleAcceptJob(optimizedJobs[0], optimizedJobs.length > 1, optimizedJobs);
 
         console.log("Real Road Results:", result.metrics);
       })
       .catch(err => {
         console.error("TSP Error:", err);
-        Alert.alert("Optimization Error", "Failed to calculate real-world route.");
+        if (shouldNotifyBillableApiError(err)) {
+          Alert.alert('Google API cost protection', err instanceof Error ? err.message : 'Route calculation was blocked.');
+        } else {
+          Alert.alert("Optimization Error", "Failed to calculate real-world route. The last successful route has been kept.");
+        }
         setAppState('request_received');
+      })
+      .finally(() => {
+        routeCalculationInFlightRef.current = false;
       });
   };
 
-  const handleAcceptJob = async (job: Job, isMultiStop: boolean = false, queueOverride?: Job[]) => {
+  const handleAcceptJob = async (
+    job: Job,
+    isMultiStop: boolean = false,
+    queueOverride?: Job[],
+    routeScope: 'active' | 'queue' = isMultiStop ? 'queue' : 'active'
+  ) => {
     if (!job || !collectorId) return;
 
     try {
@@ -865,19 +864,9 @@ export default function CollectorHomeScreen() {
 
       console.log("Status updated to assigned. Rows affected:", data?.length);
 
-      // 2. If it's a single accept (not via handleStartRoute), calculate metrics for research
-      if (!isMultiStop && appState !== 'searching') {
-        const currentLocation = latestDriverLocationRef.current;
-        const startPoint: Point = { id: 'start', latitude: currentLocation.latitude, longitude: currentLocation.longitude };
-        solveRealTSP(startPoint, [job], GOOGLE_MAPS_API_KEY, algorithmMode)
-          .then(result => {
-            setRouteMetrics(result.metrics);
-            console.log("Single Job Real Metrics:", result.metrics);
-          })
-          .catch(err => console.error("Single Job Metric Error:", err));
-      }
-
-      // 3. Reset navigation state from previous job to prevent stale checkProgress
+      // 2. Reset navigation state from previous job to prevent stale checkProgress.
+      // A single destination does not need Distance Matrix optimization; Directions
+      // supplies its route and metrics when navigation is displayed.
       //    triggering handleArrived immediately (collector is still near old destination)
       routeStepsRef.current = [];
       currentStepIndexRef.current = 0;
@@ -892,6 +881,7 @@ export default function CollectorHomeScreen() {
       });
 
       setActiveJob(job);
+      setShowFullQueueRoute(routeScope === 'queue');
       setAppState('navigating');
       setAvailableJobs([]);
 
@@ -947,9 +937,11 @@ export default function CollectorHomeScreen() {
   const fetchRealRouteSteps = async (originCoordinate: Coordinate = latestDriverLocationRef.current) => {
     if (!activeJob) return;
     try {
-      const url = `https://maps.googleapis.com/maps/api/directions/json?origin=${originCoordinate.latitude},${originCoordinate.longitude}&destination=${activeJob.latitude},${activeJob.longitude}&key=${GOOGLE_MAPS_API_KEY}`;
-      const response = await fetch(url);
-      const json = await response.json();
+      const json = await fetchGoogleDirections({
+        origin: originCoordinate,
+        destination: { latitude: activeJob.latitude, longitude: activeJob.longitude },
+        mode: 'driving',
+      }, GOOGLE_MAPS_API_KEY);
       if (json.routes.length > 0 && json.routes[0].legs.length > 0) {
         const steps = json.routes[0].legs[0].steps;
         routeStepsRef.current = steps;
@@ -961,13 +953,16 @@ export default function CollectorHomeScreen() {
           setNextTurn({ instruction: stripHtml(firstStep.html_instructions), subInstruction: "Continue straight", distance: firstStep.distance.text, icon: getIconForManeuver(firstStep.maneuver) });
         }
       }
-    } catch (error) { console.log(error); setNextTurn((prev: typeof nextTurn) => ({ ...prev, instruction: "Follow map route" })); }
+    } catch (error) {
+      handleBillableRouteError(error);
+      setNextTurn((prev: typeof nextTurn) => ({ ...prev, instruction: "Follow map route" }));
+    }
   };
 
   const handleStartRide = () => {
     Alert.alert(t('collector.startNav'), t('collector.chooseNav'), [
       { text: "Open Google Maps", onPress: () => { setNavigationMode('external'); setAppState('driving'); openMapsNavigation(); if (mapRef.current) mapRef.current.animateCamera({ center: latestDriverLocationRef.current, pitch: 0, zoom: 16 }); } },
-      { text: "Use In-App Map", onPress: () => { const currentLocation = latestDriverLocationRef.current; setStableRouteOrigin(currentLocation); setNavigationMode('internal'); setAppState('driving'); fetchRealRouteSteps(currentLocation); if (mapRef.current) mapRef.current.animateCamera({ center: currentLocation, heading: smoothedHeadingRef.current, pitch: DRIVING_VIEW_CONFIG.pitch, zoom: DRIVING_VIEW_CONFIG.zoom, altitude: DRIVING_VIEW_CONFIG.altitude }, { duration: 1000 }); }, style: "default" },
+      { text: "Use In-App Map", onPress: () => { const currentLocation = latestDriverLocationRef.current; setShowFullQueueRoute(false); setStableRouteOrigin(currentLocation); setNavigationMode('internal'); setAppState('driving'); fetchRealRouteSteps(currentLocation); if (mapRef.current) mapRef.current.animateCamera({ center: currentLocation, heading: smoothedHeadingRef.current, pitch: DRIVING_VIEW_CONFIG.pitch, zoom: DRIVING_VIEW_CONFIG.zoom, altitude: DRIVING_VIEW_CONFIG.altitude }, { duration: 1000 }); }, style: "default" },
       { text: t('common.cancel'), style: "cancel" }
     ]);
   };
@@ -978,6 +973,8 @@ export default function CollectorHomeScreen() {
     stopLocationTracking();
     if (mapRef.current) mapRef.current.animateCamera({ pitch: 0, zoom: 18, center: { latitude: activeJob!.latitude, longitude: activeJob!.longitude } });
   }
+
+  handleArrivedRef.current = handleArrived;
 
   const handleCollected = () => {
     if (!activeJob) return;
@@ -1024,8 +1021,8 @@ export default function CollectorHomeScreen() {
       if (error) throw error;
       if (data) setCurrentTransactionId(data.id);
 
-    } catch (e: any) {
-      Alert.alert("Error", e.message);
+    } catch (e: unknown) {
+      Alert.alert("Error", e instanceof Error ? e.message : 'Failed to submit weight.');
       setWaitingForConfirmation(false);
     }
   };
@@ -1071,7 +1068,7 @@ export default function CollectorHomeScreen() {
       stopLocationTracking();
 
       Alert.alert("Job Complete", `Routing to next pickup: ${nextJob.address}...`);
-      handleAcceptJob(nextJob, true, remainingQueue);
+      handleAcceptJob(nextJob, true, remainingQueue, 'active');
     } else {
       Alert.alert("All Done!", "Route completed.");
       // Clear route state immediately so the green line disappears from the map
@@ -1086,284 +1083,11 @@ export default function CollectorHomeScreen() {
   };
   const handleMapTypeToggle = () => setMapType((prev: MapType) => (prev === 'standard' ? 'satellite' : prev === 'satellite' ? 'hybrid' : 'standard'));
 
-  // --- Render Components ---
-
-  // Weight modal now uses extracted component
-
-  // Chat modal now uses extracted ChatModal component
-
-  /**
-   * Renders the popup when a job request is received (activeJob selected).
-   * Shows address, distance, and 'Accept'/'Decline' buttons.
-   * Also allows toggling the Algorithm Mode (Standard vs Green).
-   */
-  const renderNavigationPanel = () => (
-    <View style={[styles.navPanel, { paddingBottom: insets.bottom + 10, backgroundColor: isDark ? 'rgba(30,30,30,0.95)' : '#FFF' }]}>
-      <View style={styles.dragHandle} />
-      <View style={styles.navHeader}>
-        <Image source={{ uri: activeJob?.contributorAvatar || "https://i.pravatar.cc/150?u=default" }} style={styles.navAvatar} />
-        <View style={{ flex: 1, marginHorizontal: 12, justifyContent: 'center' }}>
-          <Text style={[styles.navName, { color: colors.text }]} numberOfLines={2} ellipsizeMode='tail'>{activeJob?.address || "Unknown Location"}</Text>
-          <Text style={[styles.navSub, { color: colors.textSecondary }]}>STOP {activeQueue.indexOf(activeJob!) + 1} OF {activeQueue.length}</Text>
-        </View>
-        <View style={styles.statsContainer}>
-          <Text style={[styles.navTime, { color: colors.primary }]}>
-            {routeMetrics ? Math.ceil(routeMetrics.duration / 60) : (routeInfo ? Math.ceil(routeInfo.duration) : 0)} min
-          </Text>
-          <Text style={[styles.navDist, { color: colors.textSecondary }]}>
-            {routeMetrics ? (routeMetrics.distance / 1000).toFixed(2) : (routeInfo ? (routeInfo.distance).toFixed(2) : "0.00")} km
-          </Text>
-        </View>
-      </View>
-
-      {algorithmMode === 'green' && (
-        <View style={[styles.impactHighlight, { backgroundColor: colors.primary + '15', flexDirection: 'column', alignItems: 'flex-start', paddingVertical: 10, paddingHorizontal: 12 }]}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
-            <MaterialCommunityIcons name="leaf" size={16} color={colors.primary} style={{ marginRight: 6 }} />
-            <Text style={[styles.impactHighlightText, { color: colors.primary, fontWeight: '600' }]}>
-              Green Mode: Optimizing for lower energy
-            </Text>
-          </View>
-          <Text style={{ fontSize: 11, color: colors.textSecondary, marginLeft: 22, lineHeight: 15 }}>
-            {t('home.ecoExplanation')}
-          </Text>
-        </View>
-      )}
-
-      {routeMetrics && (
-        <View style={[styles.optimizationStats, { backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : '#F8FAFC', borderColor: colors.border }]}>
-
-          <TouchableOpacity
-            onPress={() => setShowInnovationModal(true)}
-            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}
-          >
-            <Text style={[styles.optTitle, { color: colors.text, marginBottom: 0 }]}>REAL-TIME ROUTE OPTIMIZATION</Text>
-            <MaterialCommunityIcons name="information-outline" size={18} color={colors.primary} />
-          </TouchableOpacity>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 }}>
-            <View style={styles.optItem}>
-              <Text style={styles.optLabel}>TOTAL DISTANCE</Text>
-              <Text style={[styles.optValue, { color: colors.text }]}>{(routeMetrics.distance / 1000).toFixed(2)} km</Text>
-            </View>
-            <View style={styles.optItem}>
-              <Text style={styles.optLabel}>ELEVATION GAIN</Text>
-              <Text style={[styles.optValue, { color: colors.text }]}>{routeMetrics.elevationGain.toFixed(0)} m</Text>
-            </View>
-            <View style={styles.optItem}>
-              <Text style={styles.optLabel}>ENERGY SAVED</Text>
-              <Text style={[styles.optValue, { color: colors.primary }]}>{(() => {
-                if (algorithmMode === 'green' && routeMetrics.standardEnergy) {
-                  // Calculate actual energy savings relative to Standard Mode
-                  const savings = ((routeMetrics.standardEnergy - routeMetrics.energyScore) / routeMetrics.standardEnergy) * 100;
-                  return Math.max(0, Math.round(savings)).toString();
-                } else {
-                  // Standard mode has 0% energy savings as it is the baseline
-                  return "0";
-                }
-              })()}%</Text>
-            </View>
-          </View>
-        </View>
-      )}
-
-      <View style={{ flexDirection: 'row', gap: 12, marginTop: 5 }}>
-        <TouchableOpacity style={[styles.contactButton, { backgroundColor: isDark ? '#2C2C2C' : '#F1F5F9' }]} onPress={() => {
-          if (activeJob?.phoneNumber) Linking.openURL(`tel:${activeJob.phoneNumber}`);
-          else Alert.alert("No Phone", "Contributor hasn't provided a number");
-        }}><Ionicons name="call" size={20} color={colors.text} /></TouchableOpacity>
-        <TouchableOpacity style={[styles.contactButton, { backgroundColor: isDark ? '#2C2C2C' : '#F1F5F9' }]} onPress={() => setIsChatOpen(true)}><Ionicons name="chatbubble" size={20} color={colors.text} /></TouchableOpacity>
-        <TouchableOpacity style={[styles.startRideButton, { backgroundColor: colors.primary }]} onPress={handleStartRide}>
-          <FontAwesome name="location-arrow" size={18} color="#fff" style={{ marginRight: 10 }} />
-          <Text style={styles.buttonText}>START NAVIGATION</Text>
-        </TouchableOpacity>
-      </View>
-    </View >
-  );
-
-  // ... (Keeping internal/external navigation overlays exactly as they were)
-  /**
-   * Renders the custom Turn-by-Turn navigation overlay.
-   * - Top banner: Next maneuver instruction.
-   * - Bottom bar: Stats (time/dist) and 'Exit' button.
-   * - Floating buttons: Re-center, Search.
-   */
-  const renderInternalDrivingOverlay = () => (
-    <>
-      <View style={[styles.topNavContainer, { paddingTop: insets.top }]}>
-        <View style={styles.greenBanner}>
-          <View style={styles.bannerMainContent}>
-            <MaterialCommunityIcons name={nextTurn.icon} size={36} color="#fff" style={{ marginRight: 15 }} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.instructionMain} numberOfLines={2}>{nextTurn.instruction}</Text>
-              <Text style={styles.instructionSub} numberOfLines={1}>{nextTurn.distance} • {nextTurn.subInstruction}</Text>
-            </View>
-            <TouchableOpacity style={styles.micButton}><Ionicons name="mic" size={24} color="#333" /></TouchableOpacity>
-          </View>
-          {routeStepsRef.current.length > currentStepIndexRef.current + 1 && (
-            <View style={styles.thenBanner}><Text style={styles.thenText}>Next: {stripHtml(routeStepsRef.current[currentStepIndexRef.current + 1]?.html_instructions || "Arrive")}</Text></View>
-          )}
-        </View>
-      </View>
-      <View style={[styles.floatingRightButtons, { top: insets.top + 180 }]}>
-        <TouchableOpacity style={styles.floatingCircleBtn}><MaterialCommunityIcons name="compass-outline" size={26} color="#333" /></TouchableOpacity>
-        <TouchableOpacity style={styles.floatingCircleBtn} onPress={handleSearchNow}><Ionicons name="search" size={24} color="#333" /></TouchableOpacity>
-      </View>
-      <View style={[styles.recenterButtonPos, { bottom: 160 + insets.bottom }]}>
-        <TouchableOpacity style={styles.recenterButton} onPress={() => {
-          if (mapRef.current) mapRef.current.animateCamera({ center: latestDriverLocationRef.current, heading: smoothedHeadingRef.current, pitch: DRIVING_VIEW_CONFIG.pitch, zoom: DRIVING_VIEW_CONFIG.zoom, altitude: DRIVING_VIEW_CONFIG.altitude }, { duration: 500 });
-        }}>
-          <MaterialCommunityIcons name="navigation-variant" size={20} color="#1A73E8" />
-          <Text style={styles.recenterText}>Re-center</Text>
-        </TouchableOpacity>
-      </View>
-      <View style={[
-        styles.bottomSheetNav,
-        {
-          paddingBottom: insets.bottom + 10,
-          backgroundColor: isDark ? '#1E201E' : '#FFF',
-          borderColor: colors.border,
-          borderWidth: isDark ? 1 : 0
-        }
-      ]}>
-        <View style={[styles.bottomSheetContent, { flex: 1, alignItems: 'flex-start', justifyContent: 'center' }]}>
-          <View style={styles.bottomStats}>
-            <Text style={[styles.bottomTimeBig, { color: colors.primary }]}>{routeInfo ? Math.ceil(routeInfo.duration) : 0} min</Text>
-            <Text style={[styles.bottomTimeSmall, { color: colors.textSecondary }]}>{routeInfo ? (routeInfo.distance).toFixed(1) : 0} km remaining</Text>
-          </View>
-        </View>
-        <TouchableOpacity
-          style={[styles.arrivedButtonSmall, { backgroundColor: colors.primary }]}
-          onPress={handleArrived}
-        >
-          <MaterialCommunityIcons name="map-marker-check" size={20} color="#fff" style={{ marginRight: 6 }} />
-          <Text style={styles.arrivedButtonSmallText}>Arrived</Text>
-        </TouchableOpacity>
-      </View>
-    </>
-  );
-
-  /**
-   * Renders the panel when using External Maps (Google Maps app).
-   * Shows a 'Trip in Progress' placeholder and 'I Have Arrived' button.
-   * Includes a brief loading overlay when returning from background to prevent lag.
-   */
-  const renderTripInProgressPanel = () => (
-    <View style={[styles.tripPanel, { paddingBottom: insets.bottom + 20 }]}>
-      {isReturningFromBackground ? (
-        <View style={{ alignItems: 'center', paddingVertical: 30 }}>
-          <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={[styles.tripStatusText, { marginTop: 10 }]}>Resuming...</Text>
-        </View>
-      ) : (
-        <>
-          <View style={styles.tripHeader}>
-            <View style={styles.pulsingDotContainer}>
-              <View style={styles.pulsingDot} /><Text style={styles.tripStatusText}>Trip in Progress...</Text>
-            </View>
-            <TouchableOpacity style={styles.reopenMapsButton} onPress={openMapsNavigation}><MaterialCommunityIcons name="google-maps" size={20} color="#1A73E8" /><Text style={styles.reopenMapsText}>Open Maps</Text></TouchableOpacity>
-          </View>
-          <Text style={styles.tripSubText}>Navigation is active in Google Maps. Return here when you reach the location.</Text>
-          <TouchableOpacity style={styles.arrivedButtonLarge} onPress={handleArrived}>
-            <MaterialCommunityIcons name="map-marker-check" size={24} color="#fff" style={{ marginRight: 8 }} /><Text style={styles.buttonText}>I Have Arrived</Text>
-          </TouchableOpacity>
-        </>
-      )}
-    </View>
-  );
-
-  /**
-   * Renders the panel when the Collector has arrived at the location.
-   * Offers 'Call', 'Chat', and 'Collected' (trigger weight modal) options.
-   */
-  const renderArrivedPanel = () => (
-    <View style={[
-      styles.arrivedPanel,
-      {
-        bottom: 100 + insets.bottom,
-        backgroundColor: isDark ? 'rgba(30, 32, 30, 0.98)' : 'rgba(255, 255, 255, 0.98)',
-        borderColor: colors.border,
-        borderWidth: 1
-      }
-    ]}>
-      <Text style={[styles.arrivedTitle, { color: colors.text }]}>You have arrived</Text>
-      <Text style={[styles.arrivedSub, { color: colors.textSecondary }]}>at your Recycle-Go location</Text>
-      <View style={{ flexDirection: 'row', gap: 10, width: '100%', marginTop: 5 }}>
-        <TouchableOpacity style={[styles.contactButton, { backgroundColor: isDark ? '#2C2C2C' : '#F1F5F9' }]} onPress={() => {
-          if (activeJob?.phoneNumber) Linking.openURL(`tel:${activeJob.phoneNumber}`);
-          else Alert.alert("No Phone", "Contributor hasn't provided a number");
-        }}><Ionicons name="call" size={20} color={colors.text} /></TouchableOpacity>
-        <TouchableOpacity style={[styles.contactButton, { backgroundColor: isDark ? '#2C2C2C' : '#F1F5F9' }]} onPress={() => setIsChatOpen(true)}><Ionicons name="chatbubble" size={20} color={colors.text} /></TouchableOpacity>
-        <TouchableOpacity style={[styles.collectedButton, { backgroundColor: colors.primary }]} onPress={handleCollected}>
-          <Text style={styles.buttonText}>Collected</Text>
-        </TouchableOpacity>
-      </View>
-    </View>
-  );
-
-  /**
-   * Renders the "Searching..." bottom sheet.
-   * Shows a spinner, status text, and estimated wait time.
-   */
-  const renderSearchingPanel = () => (
-    <View style={[styles.searchingPanel, { paddingBottom: insets.bottom + 20 }]}>
-      <View style={styles.searchingRow}>
-        <ActivityIndicator size="large" color="#38761D" style={{ marginRight: 20 }} />
-        <View style={{ flex: 1 }}>
-          <Text style={styles.searchingTitle}>Searching...</Text>
-          <Text style={styles.searchingSub}>Finding contributors</Text>
-        </View>
-        <View style={styles.estimatedBadge}>
-          <Text style={styles.estimatedLabel}>ESTIMATED</Text>
-          <Text style={styles.estimatedTime}>~ 4 min</Text>
-        </View>
-      </View>
-    </View>
-  );
-
-  /**
-   * Renders the full-screen success modal after a job is finished.
-   * Shows the reward earned (e.g., +RM 5).
-   */
-  const renderCompletedScreen = () => (
-    <Modal visible={true} animationType="slide" transparent={false}>
-      <SafeAreaView style={[styles.completedContainer, { backgroundColor: colors.primary }]}>
-        <View style={styles.completedHeader}>
-          <MaterialCommunityIcons name="check-decagram" size={80} color="#FFF" />
-          <Text style={styles.completedBrand}>RECYCLE-GO IMPACT</Text>
-        </View>
-        <View style={[styles.rewardCard, { backgroundColor: isDark ? '#1E1E1E' : '#FFF' }]}>
-          <View style={styles.coinIcon}>
-            <MaterialCommunityIcons name="tree" size={60} color={colors.primary} />
-          </View>
-          <Text style={[styles.rewardTitle, { color: colors.text }]}>Mission Accomplished!</Text>
-          <Text style={[styles.rewardAmount, { color: colors.primary }]}>
-            +{lastTransaction ? Math.round(lastTransaction.weight_kg * GameMechanics.POINTS.PER_KG) : 50} ECO-PTS
-          </Text>
-          <Text style={{ color: colors.textSecondary, textAlign: 'center', marginBottom: 20 }}>
-            You saved ~{lastTransaction ? (lastTransaction.weight_kg * GameMechanics.POINTS.CO2_PER_KG).toFixed(1) : 2.5} kg of CO2 in this trip.
-          </Text>
-          <TouchableOpacity
-            style={[styles.doneButton, { backgroundColor: colors.primary }]}
-            onPress={() => {
-              setActiveJob(null);
-              setActiveQueue([]);
-              setLastTransaction(null);
-              setAppState('idle');
-            }}
-          >
-            <Text style={styles.doneButtonText}>Back to Dashboard</Text>
-          </TouchableOpacity>
-        </View>
-      </SafeAreaView>
-    </Modal>
-  );
-
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top']}>
       <CollectorMapLayer
         mapRef={mapRef}
         collectorMarkerRef={collectorMarkerRef}
-        styles={styles}
         colors={colors}
         height={height}
         mapType={mapType}
@@ -1380,9 +1104,11 @@ export default function CollectorHomeScreen() {
         algorithmMode={algorithmMode}
         pulseValue={pulseValue}
         googleMapsApiKey={GOOGLE_MAPS_API_KEY}
+        showFullQueueRoute={showFullQueueRoute}
         onMarkerPress={handleMarkerPress}
         onRouteReady={setRouteInfo}
         onRouteMetricsReady={handleRouteMetricsReady}
+        onRouteError={handleBillableRouteError}
       />
 
       <ChatModal
@@ -1427,10 +1153,9 @@ export default function CollectorHomeScreen() {
         routeMetrics={routeMetrics}
       />
 
-      <ContributorListModal
-        visible={showContributorListModal}
-        styles={styles}
-        colors={colors}
+        <ContributorListModal
+          visible={showContributorListModal}
+          colors={colors}
         isDark={isDark}
         availableJobs={availableJobs}
         onClose={() => {
@@ -1501,10 +1226,9 @@ export default function CollectorHomeScreen() {
           </TouchableOpacity>
         </View>
       )}
-      {appState === 'searching' && renderSearchingPanel()}
+      {appState === 'searching' && <SearchingPanel bottomInset={insets.bottom} />}
       {appState === 'request_received' && activeJob && (
         <CollectorRequestPopup
-          styles={styles}
           colors={colors}
           isDark={isDark}
           bottom={120 + insets.bottom}
@@ -1528,11 +1252,82 @@ export default function CollectorHomeScreen() {
           onDeclineJob={handleDeclineJob}
         />
       )}
-      {appState === 'navigating' && renderNavigationPanel()}
-      {appState === 'driving' && navigationMode === 'external' && renderTripInProgressPanel()}
-      {appState === 'driving' && navigationMode === 'internal' && renderInternalDrivingOverlay()}
-      {appState === 'arrived' && activeJob && !hasPendingWeightConfirmation && renderArrivedPanel()}
-      {appState === 'completed' && renderCompletedScreen()}
+      {appState === 'navigating' && activeJob && (
+        <NavigationOverviewPanel
+          bottomInset={insets.bottom}
+          colors={colors}
+          isDark={isDark}
+          activeJob={activeJob}
+          activeQueue={activeQueue}
+          routeInfo={routeInfo}
+          routeMetrics={routeMetrics}
+          algorithmMode={algorithmMode}
+          ecoExplanation={t('home.ecoExplanation')}
+          onShowInnovation={() => setShowInnovationModal(true)}
+          onCall={() => {
+            if (activeJob.phoneNumber) Linking.openURL(`tel:${activeJob.phoneNumber}`);
+            else Alert.alert('No Phone', "Contributor hasn't provided a number");
+          }}
+          onChat={() => setIsChatOpen(true)}
+          onStartRide={handleStartRide}
+        />
+      )}
+      {appState === 'driving' && navigationMode === 'external' && (
+        <TripInProgressPanel
+          bottomInset={insets.bottom}
+          colors={colors}
+          isReturningFromBackground={isReturningFromBackground}
+          onArrived={handleArrived}
+          onOpenMaps={openMapsNavigation}
+        />
+      )}
+      {appState === 'driving' && navigationMode === 'internal' && (
+        <InternalDrivingOverlay
+          topInset={insets.top}
+          bottomInset={insets.bottom}
+          colors={colors}
+          isDark={isDark}
+          nextTurn={nextTurn}
+          nextStepInstruction={routeStepsRef.current.length > currentStepIndexRef.current + 1
+            ? stripHtml(routeStepsRef.current[currentStepIndexRef.current + 1].html_instructions || 'Arrive')
+            : undefined}
+          routeInfo={routeInfo}
+          onSearch={handleSearchNow}
+          onRecenter={() => {
+            mapRef.current?.animateCamera({
+              center: latestDriverLocationRef.current,
+              heading: smoothedHeadingRef.current,
+              pitch: DRIVING_VIEW_CONFIG.pitch,
+              zoom: DRIVING_VIEW_CONFIG.zoom,
+              altitude: DRIVING_VIEW_CONFIG.altitude,
+            }, { duration: 500 });
+          }}
+          onArrived={handleArrived}
+        />
+      )}
+      {appState === 'arrived' && activeJob && !hasPendingWeightConfirmation && (
+        <ArrivedPanel
+          bottomInset={insets.bottom}
+          colors={colors}
+          isDark={isDark}
+          phoneNumber={activeJob.phoneNumber}
+          onChat={() => setIsChatOpen(true)}
+          onCollected={handleCollected}
+        />
+      )}
+      {appState === 'completed' && (
+        <CompletedScreen
+          colors={colors}
+          isDark={isDark}
+          lastTransaction={lastTransaction}
+          onDone={() => {
+            setActiveJob(null);
+            setActiveQueue([]);
+            setLastTransaction(null);
+            setAppState('idle');
+          }}
+        />
+      )}
       {appState === 'idle' && (
         <View style={[
           styles.bottomNav,
@@ -1595,302 +1390,3 @@ export default function CollectorHomeScreen() {
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  // --- LAYOUT ---
-  container: { flex: 1 },
-  map: { ...StyleSheet.absoluteFillObject },
-  loadingOverlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center' },
-
-  // --- PREMIUM HEADER ---
-  header: { position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: 20, paddingBottom: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', zIndex: 10 },
-  searchButtonGradient: { flexDirection: 'row', alignItems: 'center', paddingVertical: 16, paddingHorizontal: 32, borderRadius: 30, shadowColor: '#4ade80', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 6 },
-  searchButtonText: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
-
-  // --- BOTTOM SHEET (Standard) ---
-  bottomSheet: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, shadowOpacity: 0.2, shadowRadius: 10, elevation: 20, maxHeight: '50%' },
-  sheetTitle: { fontSize: 20, fontWeight: 'bold', marginBottom: 15 },
-
-  // --- JOB CARD (List Item) ---
-  jobCard: { flexDirection: 'row', backgroundColor: '#F5F5F5', padding: 15, borderRadius: 15, marginBottom: 10, alignItems: 'center' },
-  jobIcon: { width: 50, height: 50, borderRadius: 25, backgroundColor: '#E0E0E0', justifyContent: 'center', alignItems: 'center', marginRight: 15 },
-  jobInfo: { flex: 1 },
-  jobAddress: { fontSize: 16, fontWeight: '600', color: '#333' },
-  jobMeta: { flexDirection: 'row', gap: 10, marginTop: 5 },
-  chip: { backgroundColor: '#fff', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, fontSize: 12, overflow: 'hidden', color: '#444' },
-  jobDistance: { fontSize: 14, fontWeight: 'bold', color: '#555' },
-
-  // --- REQUEST POPUP ---
-  requestCard: { position: 'absolute', left: 15, right: 15, borderRadius: 32, padding: 24, shadowOpacity: 0.3, shadowRadius: 20, elevation: 15, borderWidth: 1 },
-  requestHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 20 },
-  requestAvatar: { width: 56, height: 56, borderRadius: 28, borderWidth: 2, borderColor: '#FFF' },
-  requestAddress: { fontSize: 18, fontWeight: '900', letterSpacing: -0.5 },
-  requestDistance: { fontSize: 13, fontWeight: '600', marginTop: 2 },
-  queueBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
-  queueText: { fontSize: 11, fontWeight: '900' },
-
-  algoTogglePill: { flexDirection: 'row', borderRadius: 16, padding: 4, marginBottom: 20, position: 'relative', overflow: 'hidden' },
-  algoSelectionThumb: { position: 'absolute', top: 4, bottom: 4, left: 4, borderRadius: 12, elevation: 2, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 8 },
-  algoOption: { flex: 1, paddingVertical: 12, borderRadius: 12, alignItems: 'center', zIndex: 1 },
-  algoText: { fontSize: 14, fontWeight: '700' },
-
-  requestButtons: { flexDirection: 'row', gap: 12 },
-  acceptButton: { flex: 1, paddingVertical: 18, borderRadius: 20, alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 10, elevation: 5 },
-  buttonText: { color: '#fff', fontSize: 15, fontWeight: '900', letterSpacing: 0.5 },
-
-  // --- NAVIGATION PANEL ---
-  navPanel: { position: 'absolute', bottom: 0, left: 0, right: 0, paddingHorizontal: 24, paddingTop: 10, borderTopLeftRadius: 36, borderTopRightRadius: 36, shadowOpacity: 0.2, shadowRadius: 20, elevation: 25 },
-  dragHandle: { width: 36, height: 4, backgroundColor: '#E2E8F0', borderRadius: 2, alignSelf: 'center', marginBottom: 15 },
-  navHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 20 },
-  navAvatar: { width: 50, height: 50, borderRadius: 25 },
-  navName: { fontSize: 17, fontWeight: '800', letterSpacing: -0.5 },
-  navSub: { fontSize: 11, fontWeight: '900', letterSpacing: 1, marginTop: 4 },
-  statsContainer: { alignItems: 'flex-end' },
-  navTime: { fontSize: 20, fontWeight: '900' },
-  navDist: { fontSize: 13, fontWeight: '700' },
-
-  impactHighlight: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: 16, marginBottom: 20 },
-  impactHighlightText: { fontSize: 13, fontWeight: '800' },
-
-  optimizationStats: { padding: 16, borderRadius: 20, marginBottom: 24, borderWidth: 1 },
-  optTitle: { fontSize: 11, fontWeight: '900', letterSpacing: 1, marginBottom: 12 },
-  optItem: { alignItems: 'flex-start' },
-  optLabel: { fontSize: 10, fontWeight: '900', color: '#64748B', letterSpacing: 0.5 },
-  optValue: { fontSize: 17, fontWeight: '900', marginTop: 2 },
-
-  contactButton: { width: 56, height: 56, borderRadius: 18, justifyContent: 'center', alignItems: 'center' },
-  startRideButton: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderRadius: 20, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 10, elevation: 8 },
-
-  // --- INTERNAL NAV OVERLAY ---
-  topNavContainer: { position: 'absolute', top: 50, left: 20, right: 20, zIndex: 10 },
-  greenBanner: { backgroundColor: '#10B981', borderRadius: 24, padding: 20, shadowOpacity: 0.3, shadowRadius: 20, elevation: 12 },
-  bannerMainContent: { flexDirection: 'row', alignItems: 'center' },
-  instructionMain: { flex: 1, color: '#fff', fontSize: 24, fontWeight: '900', letterSpacing: -0.5 },
-  instructionSub: { color: 'rgba(255,255,255,0.85)', fontSize: 15, fontWeight: '600', marginTop: 4 },
-  micButton: { width: 44, height: 44, backgroundColor: 'rgba(255,255,255,0.9)', borderRadius: 22, justifyContent: 'center', alignItems: 'center' },
-  thenBanner: { marginTop: -10, backgroundColor: '#065F46', paddingTop: 20, paddingBottom: 10, paddingHorizontal: 20, borderBottomLeftRadius: 24, borderBottomRightRadius: 24, zIndex: -1 },
-  thenText: { color: '#fff', fontSize: 14, fontWeight: '700' },
-
-  floatingRightButtons: { position: 'absolute', right: 20, gap: 16 },
-  floatingCircleBtn: { width: 52, height: 52, backgroundColor: '#fff', borderRadius: 26, justifyContent: 'center', alignItems: 'center', shadowOpacity: 0.2, shadowRadius: 10, elevation: 8 },
-
-  recenterButtonPos: { position: 'absolute', left: 20 },
-  recenterButton: { flexDirection: 'row', backgroundColor: '#fff', paddingVertical: 12, paddingHorizontal: 18, borderRadius: 25, alignItems: 'center', shadowOpacity: 0.2, elevation: 8 },
-  recenterText: { marginLeft: 8, fontWeight: '800', fontSize: 13, color: '#333' },
-
-  bottomSheetNav: { position: 'absolute', bottom: 20, left: 20, right: 20, backgroundColor: '#fff', borderRadius: 28, padding: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', shadowOpacity: 0.2, shadowRadius: 20, elevation: 15 },
-  bottomSheetContent: { flex: 1, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  altRouteButton: { padding: 8 },
-  bottomStats: { alignItems: 'center' },
-  bottomTimeBig: { fontSize: 28, fontWeight: '900', color: '#10B981', letterSpacing: -1 },
-  bottomTimeSmall: { fontSize: 14, fontWeight: '700', color: '#64748B' },
-  exitButton: { width: 52, height: 52, backgroundColor: '#F1F5F9', borderRadius: 26, justifyContent: 'center', alignItems: 'center' },
-  arrivedButtonSmall: {
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    shadowColor: '#10B981',
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    elevation: 5
-  },
-  arrivedButtonSmallText: {
-    color: '#fff',
-    fontSize: 14,
-    fontWeight: '800',
-    letterSpacing: 0.3
-  },
-
-  // --- TRIP PANELS ---
-  tripPanel: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: '#fff', padding: 30, borderTopLeftRadius: 40, borderTopRightRadius: 40, shadowOpacity: 0.2, elevation: 25 },
-  tripHeader: { alignItems: 'center', marginBottom: 25 },
-  pulsingDotContainer: { width: 72, height: 72, backgroundColor: '#ECFDF5', borderRadius: 36, justifyContent: 'center', alignItems: 'center', marginBottom: 15 },
-  pulsingDot: { width: 24, height: 24, backgroundColor: '#10B981', borderRadius: 12 },
-  tripStatusText: { fontSize: 22, fontWeight: '900', color: '#0F172A', letterSpacing: -0.5 },
-  tripSubText: { color: '#64748B', textAlign: 'center', fontSize: 15, lineHeight: 22 },
-  reopenMapsButton: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#EFF6FF', paddingVertical: 12, paddingHorizontal: 20, borderRadius: 25, marginTop: 20 },
-  reopenMapsText: { color: '#2563EB', fontWeight: '800', marginLeft: 10 },
-
-  searchingPanel: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: '#fff', padding: 32, borderTopLeftRadius: 40, borderTopRightRadius: 40, shadowOpacity: 0.1, elevation: 20 },
-  searchingRow: { flexDirection: 'row', alignItems: 'center' },
-  searchingTitle: { fontSize: 26, fontWeight: '900', color: '#0F172A', letterSpacing: -0.5 },
-  searchingSub: { fontSize: 16, color: '#64748B', marginTop: 4, fontWeight: '600' },
-  estimatedBadge: { backgroundColor: '#F8FAFC', paddingHorizontal: 20, paddingVertical: 12, borderRadius: 16, alignItems: 'center', borderWidth: 1, borderColor: '#E2E8F0' },
-  estimatedLabel: { fontSize: 10, color: '#94A3B8', fontWeight: '900', letterSpacing: 1 },
-  estimatedTime: { fontSize: 18, fontWeight: '900', color: '#0F172A', marginTop: 2 },
-
-  arrivedPanel: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: '#fff', padding: 32, borderTopLeftRadius: 40, borderTopRightRadius: 40, alignItems: 'center', shadowOpacity: 0.2, elevation: 25 },
-  arrivedTitle: { fontSize: 28, fontWeight: '900', marginBottom: 8, color: '#0F172A', letterSpacing: -1 },
-  arrivedSub: { fontSize: 16, color: '#64748B', marginBottom: 30, textAlign: 'center', fontWeight: '500' },
-  arrivedButtonLarge: { width: '100%', paddingVertical: 18, borderRadius: 24, alignItems: 'center', shadowColor: '#10B981', shadowOpacity: 0.3, shadowRadius: 15, elevation: 10 },
-  collectedButton: { flex: 1, paddingVertical: 18, borderRadius: 20, alignItems: 'center', shadowColor: '#10B981', shadowOpacity: 0.2, shadowRadius: 10, elevation: 8 },
-
-  completedContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24 },
-  completedHeader: { alignItems: 'center', marginBottom: 48 },
-  completedBrand: { color: 'rgba(255,255,255,0.9)', fontSize: 12, fontWeight: '900', letterSpacing: 3, marginTop: 16 },
-  rewardCard: { borderRadius: 40, padding: 40, width: '100%', alignItems: 'center', shadowOpacity: 0.4, shadowRadius: 25, elevation: 15 },
-  coinIcon: { width: 100, height: 100, borderRadius: 50, backgroundColor: '#F0FDF4', justifyContent: 'center', alignItems: 'center', marginBottom: 24 },
-  rewardTitle: { fontSize: 26, fontWeight: '900', marginBottom: 12, letterSpacing: -0.5 },
-  rewardAmount: { fontSize: 44, fontWeight: '900', marginBottom: 16, letterSpacing: -2 },
-  completedFooter: { width: '100%', marginTop: 24 },
-  finishButton: { backgroundColor: 'rgba(255,255,255,0.15)', paddingVertical: 20, borderRadius: 24, alignItems: 'center', width: '100%' },
-  doneButton: { paddingVertical: 18, paddingHorizontal: 48, borderRadius: 24, marginTop: 10, shadowOpacity: 0.3, shadowRadius: 10, elevation: 5 },
-  doneButtonText: { color: '#fff', fontSize: 18, fontWeight: '900' },
-
-  // --- MODALS (WEIGHT & CHAT) ---
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center' },
-  weightCard: { width: '85%', backgroundColor: '#fff', borderRadius: 20, padding: 25, alignItems: 'center', shadowOpacity: 0.25, shadowRadius: 10, elevation: 20 },
-  weightTitle: { fontSize: 20, fontWeight: 'bold', marginBottom: 10 },
-  weightSub: { fontSize: 14, color: '#666', textAlign: 'center', marginBottom: 20 },
-  inputRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 20 },
-  weightInput: { fontSize: 40, fontWeight: 'bold', color: '#333', borderBottomWidth: 2, paddingHorizontal: 10, textAlign: 'center', minWidth: 100 },
-  unitText: { fontSize: 24, fontWeight: 'bold', color: '#666', marginLeft: 10 },
-  confirmWeightBtn: { backgroundColor: '#38761D', paddingVertical: 15, paddingHorizontal: 40, borderRadius: 30, width: '100%', alignItems: 'center' },
-  confirmWeightText: { color: '#fff', fontSize: 18, fontWeight: 'bold' },
-  cancelLink: { marginTop: 15, padding: 10 },
-
-  chatHeader: { flexDirection: 'row', alignItems: 'center', padding: 15, borderBottomWidth: 1, borderBottomColor: '#eee' },
-  chatTitle: { fontSize: 18, fontWeight: 'bold', flex: 1, marginLeft: 10 },
-
-  // --- SAFETY TOOLTIP ---
-  safetyTooltip: {
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderRadius: 16,
-    marginBottom: 10,
-    maxWidth: 200,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 8,
-    elevation: 8,
-    position: 'relative',
-    borderWidth: 1,
-    borderColor: 'rgba(0,0,0,0.05)',
-  },
-  safetyTooltipText: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  tooltipArrow: {
-    position: 'absolute',
-    bottom: -8,
-    right: 20,
-    width: 0,
-    height: 0,
-    borderLeftWidth: 8,
-    borderRightWidth: 8,
-    borderTopWidth: 8,
-    borderLeftColor: 'transparent',
-    borderRightColor: 'transparent',
-  },
-
-  closeChatBtn: { padding: 5 },
-  msgBubble: { padding: 12, borderRadius: 15, marginBottom: 10, maxWidth: '80%' },
-  msgBubbleMe: { alignSelf: 'flex-end', backgroundColor: '#DCF8C6' },
-  msgBubbleThem: { alignSelf: 'flex-start', backgroundColor: '#F0F0F0' },
-  msgText: { fontSize: 16 },
-  msgTime: { fontSize: 10, color: '#999', alignSelf: 'flex-end', marginTop: 4 },
-  chatInputContainer: { flexDirection: 'row', padding: 10, borderTopWidth: 1, borderTopColor: '#eee' },
-  chatInput: { flex: 1, backgroundColor: '#F5F5F5', borderRadius: 20, paddingHorizontal: 15, paddingVertical: 10, marginRight: 10 },
-  sendBtn: { justifyContent: 'center', alignItems: 'center', paddingHorizontal: 10 },
-
-  // --- GENERAL ---
-  bottomNav: {
-    position: 'absolute',
-    left: 24,
-    right: 24,
-    bottom: 10,
-    height: 68,
-    borderRadius: 34,
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    alignItems: 'center',
-    paddingVertical: 10,
-    shadowColor: "#000",
-    shadowOpacity: 0.1,
-    shadowRadius: 20,
-    elevation: 10,
-    borderWidth: 1,
-  },
-  navItem: { alignItems: 'center', justifyContent: 'center', flex: 1 },
-  navLabel: { fontSize: 10, fontWeight: '700', marginTop: 2 },
-  centerContent: { justifyContent: 'center', alignItems: 'center' },
-  truckIconContainer: { width: 80, height: 80, backgroundColor: 'rgba(56, 118, 29, 0.3)', borderRadius: 40, justifyContent: 'center', alignItems: 'center', marginBottom: 20 },
-  distanceBadge: { position: 'absolute', top: 10, right: 10, backgroundColor: 'rgba(0,0,0,0.7)', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12 },
-  distanceText: { color: '#fff', fontSize: 12, fontWeight: 'bold' },
-
-  // --- NEW PIN MARKER ---
-  jobMarkerContainer: {
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-    elevation: 8,
-  },
-  jobMarkerPin: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  pinPointer: {
-    width: 0,
-    height: 0,
-    backgroundColor: 'transparent',
-    borderStyle: 'solid',
-    borderLeftWidth: 6,
-    borderRightWidth: 6,
-    borderTopWidth: 8,
-    borderLeftColor: 'transparent',
-    borderRightColor: 'transparent',
-    marginTop: -2,
-  },
-  pulseRing: {
-    position: 'absolute',
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 2,
-  },
-  tapHint: {
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 8,
-    marginTop: 4,
-  },
-  tapHintText: {
-    color: '#fff',
-    fontSize: 8,
-    fontWeight: '900',
-  },
-
-  jobMarker: { alignItems: 'center' },
-  topRightButtons: { position: 'absolute', right: 20, gap: 10, alignItems: 'center' },
-  idleOverlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'flex-end', alignItems: 'center', paddingBottom: 110 },
-
-  // --- CONTRIBUTOR LIST MODAL ---
-  contributorModalOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.5)' },
-  contributorModalContent: { maxHeight: '70%', borderTopLeftRadius: 32, borderTopRightRadius: 32, paddingTop: 12 },
-  contributorModalHeader: { paddingHorizontal: 24, paddingTop: 16, paddingBottom: 8 },
-  contributorModalTitle: { fontSize: 22, fontWeight: '900', letterSpacing: -0.5 },
-  contributorModalSubtitle: { fontSize: 14, fontWeight: '600', marginTop: 4 },
-  contributorModalClose: { position: 'absolute', top: 20, right: 20, padding: 8, zIndex: 10 },
-  contributorListContent: { paddingHorizontal: 16, paddingBottom: 40 },
-  contributorItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderRadius: 16, marginBottom: 12, borderWidth: 1 },
-  contributorItemLeft: { flexDirection: 'row', alignItems: 'center', flex: 1 },
-  contributorAvatar: { width: 50, height: 50, borderRadius: 25, marginRight: 12 },
-  contributorInfo: { flex: 1 },
-  contributorName: { fontSize: 16, fontWeight: '800', marginBottom: 2 },
-  contributorAddress: { fontSize: 12, fontWeight: '500', marginBottom: 6 },
-  contributorTags: { flexDirection: 'row', gap: 8 },
-  distanceTag: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12, gap: 4 },
-  distanceTagText: { fontSize: 11, fontWeight: '700' },
-  contributorItemRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  contributorIndex: { fontSize: 12, fontWeight: '700' }
-});

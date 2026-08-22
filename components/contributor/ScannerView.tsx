@@ -14,12 +14,13 @@ import Animated, {
 
 import { useLanguage } from "../../contexts/LanguageContext";
 import { useTheme } from "../../contexts/ThemeContext";
+import type { ContributorScanPhoto } from "../../types/contributor";
 
 const { width } = Dimensions.get("window");
 const SCAN_FRAME_SIZE = width * 0.7;
 
 interface ScannerViewProps {
-    onScan: (photo: any) => void;
+    onScan: (photo: ContributorScanPhoto) => void;
     onClose: () => void;
 }
 
@@ -44,13 +45,13 @@ export default function ScannerView({ onScan, onClose }: ScannerViewProps) {
             -1, // Infinite repeat
             false // Do not reverse
         );
-    }, []);
+    }, [translateY]);
 
     useEffect(() => {
         if (permission && !permission.granted && permission.canAskAgain) {
             requestPermission();
         }
-    }, [permission]);
+    }, [permission, requestPermission]);
 
     const animatedStyle = useAnimatedStyle(() => ({
         transform: [{ translateY: translateY.value }],

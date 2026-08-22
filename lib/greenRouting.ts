@@ -1,14 +1,15 @@
 import type { Coordinate } from '../types/collector';
-import { calculateEnergyCost, type RouteMetrics } from './algorithms';
+import type { RouteMetrics } from './algorithms';
+import { fetchGoogleDirections, fetchGoogleElevation } from './googleApiCostGuard';
 
 type RouteSource = 'standard' | 'avoidHighways';
 
 interface DirectionsRoute {
   overview_polyline?: { points?: string };
-  legs?: Array<{
+  legs?: {
     distance?: { value?: number };
     duration?: { value?: number };
-  }>;
+  }[];
 }
 
 interface CandidateRoute {
@@ -26,7 +27,7 @@ export interface GreenRouteResult {
   metrics: RouteMetrics;
 }
 
-function decodePolyline(encoded: string): Coordinate[] {
+export function decodePolyline(encoded: string): Coordinate[] {
   let index = 0;
   let lat = 0;
   let lng = 0;
@@ -87,10 +88,7 @@ export async function fetchElevationGain(coordinates: Coordinate[], apiKey: stri
   const samples = sampleCoordinates(coordinates);
   if (samples.length < 2) return 0;
 
-  const locations = samples.map((point) => `${point.latitude},${point.longitude}`).join('|');
-  const url = `https://maps.googleapis.com/maps/api/elevation/json?locations=${locations}&key=${apiKey}`;
-  const response = await fetch(url);
-  const data = await response.json();
+  const data = await fetchGoogleElevation(samples, apiKey);
 
   if (data?.status !== 'OK' || !Array.isArray(data.results)) {
     return 0;
@@ -123,19 +121,13 @@ async function fetchDirectionsCandidates(
   apiKey: string,
   source: RouteSource
 ) {
-  const avoid = source === 'avoidHighways' ? '&avoid=highways' : '';
-  const url = [
-    'https://maps.googleapis.com/maps/api/directions/json',
-    `?origin=${origin.latitude},${origin.longitude}`,
-    `&destination=${destination.latitude},${destination.longitude}`,
-    '&mode=driving',
-    '&alternatives=true',
-    avoid,
-    `&key=${apiKey}`,
-  ].join('');
-
-  const response = await fetch(url);
-  const json = await response.json();
+  const json = await fetchGoogleDirections({
+    origin,
+    destination,
+    mode: 'driving',
+    alternatives: true,
+    avoidHighways: source === 'avoidHighways',
+  }, apiKey);
 
   if (json?.status !== 'OK' || !Array.isArray(json.routes)) {
     return [];

@@ -24,10 +24,10 @@ export function useCollectorSafetyAdvisor({
 
       activeJob.wasteType.forEach(type => {
         const lowerType = type.toLowerCase();
-        for (const [key, advice] of Object.entries((GameMechanics as any).SAFETY_ADVICE || {})) {
-          if (lowerType.includes(key) && !adviceGiven.includes(advice as string)) {
+        for (const [key, advice] of Object.entries(GameMechanics.SAFETY_ADVICE)) {
+          if (lowerType.includes(key) && !adviceGiven.includes(advice)) {
             hazardousFound.push(type);
-            adviceGiven.push(advice as string);
+            adviceGiven.push(advice);
           }
         }
       });

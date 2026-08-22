@@ -4,12 +4,13 @@
  * This module handles background location tracking when the collector
  * is using external Google Maps for navigation.
  * 
- * The location is synced to Supabase every 5 seconds so contributors
+ * The location is synced at a controlled interval so contributors
  * can see the collector moving on their map in real-time.
  */
 
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
+import { SUPABASE_SYNC_INTERVAL_MS } from '../constants/CollectorNavigation';
 import { supabase } from './supabase';
 
 export const BACKGROUND_LOCATION_TASK = 'background-location-task';
@@ -81,8 +82,8 @@ export const startBackgroundLocationTracking = async () => {
     if (!isTracking) {
         await Location.startLocationUpdatesAsync(BACKGROUND_LOCATION_TASK, {
             accuracy: Location.Accuracy.High,
-            timeInterval: 5000, // Update every 5 seconds
-            distanceInterval: 10, // Or every 10 meters
+            timeInterval: SUPABASE_SYNC_INTERVAL_MS,
+            distanceInterval: 20,
             showsBackgroundLocationIndicator: true,
             foregroundService: {
                 notificationTitle: 'Recycle Go',

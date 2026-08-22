@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, Vibration, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth, UserRole } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -33,11 +33,7 @@ export default function CompleteProfileScreen() {
         if (tapsRef.current >= 5) {
             setShowAdmin(prev => !prev);
             tapsRef.current = 0;
-            // Vibration feedback
-            try {
-                const { Vibration } = require('react-native');
-                Vibration.vibrate(100);
-            } catch (e) { }
+            Vibration.vibrate(100);
         }
     };
 

@@ -1,12 +1,13 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import React from 'react';
-import { Image, Text, TouchableOpacity, View } from 'react-native';
+import { Image, Text, TouchableOpacity, View, type PanResponderInstance } from 'react-native';
+import type { ThemeColors } from '../../constants/Colors';
 import type { Job } from '../../types';
 import type { AlgorithmMode } from '../../types/collector';
+import { collectorHomeStyles as styles } from './collectorHomeStyles';
 
 interface CollectorRequestPopupProps {
-  styles: any;
-  colors: any;
+  colors: ThemeColors;
   isDark: boolean;
   bottom: number;
   activeJob: Job;
@@ -17,7 +18,7 @@ interface CollectorRequestPopupProps {
   algoThumbX: number;
   algorithmModeRef: React.MutableRefObject<AlgorithmMode>;
   algoToggleWidthRef: React.MutableRefObject<number>;
-  algorithmModeSwipeResponder: any;
+  algorithmModeSwipeResponder: PanResponderInstance;
   t: (key: string) => string;
   setAlgoToggleWidth: (width: number) => void;
   setAlgoThumbX: (x: number) => void;
@@ -30,7 +31,6 @@ interface CollectorRequestPopupProps {
 }
 
 export default function CollectorRequestPopup({
-  styles,
   colors,
   isDark,
   bottom,

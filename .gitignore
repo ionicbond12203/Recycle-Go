@@ -48,3 +48,6 @@ assets/LLM/
 
 # PDF files
 *.pdf
+
+#
+ROUTE_ALGORITHM_IMPROVEMENT_PLAN.md

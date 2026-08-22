@@ -3,17 +3,18 @@ import { FlatList, Image, Modal, StyleSheet, Text, TouchableOpacity, View } from
 import { useLanguage } from "../../contexts/LanguageContext";
 import { useTheme } from "../../contexts/ThemeContext";
 import { supabase } from "../../lib/supabase";
+import type { ContributorScannedItemRecord, ContributorTransaction } from "../../types/contributor";
 
 interface TransactionDetailModalProps {
     visible: boolean;
-    transaction: any | null;
+    transaction: ContributorTransaction | null;
     onClose: () => void;
 }
 
 export default function TransactionDetailModal({ visible, transaction, onClose }: TransactionDetailModalProps) {
     const { t } = useLanguage();
     const { colors } = useTheme();
-    const [items, setItems] = useState<any[]>([]);
+    const [items, setItems] = useState<ContributorScannedItemRecord[]>([]);
     const [loading, setLoading] = useState(false);
 
     useEffect(() => {
@@ -26,9 +27,19 @@ export default function TransactionDetailModal({ visible, transaction, onClose }
 
     const fetchTransactionItems = async (transactionId: string) => {
         setLoading(true);
-        const { data } = await supabase.from('scanned_items').select('*').eq('transaction_id', transactionId);
-        if (data) setItems(data);
-        setLoading(false);
+        try {
+            const { data, error } = await supabase
+                .from('scanned_items')
+                .select('id, image_uri, material, name, points')
+                .eq('transaction_id', transactionId);
+            if (error) {
+                console.error('Failed to fetch transaction items:', error);
+                return;
+            }
+            if (data) setItems(data as ContributorScannedItemRecord[]);
+        } finally {
+            setLoading(false);
+        }
     };
 
     if (!visible) return null;
@@ -43,7 +54,7 @@ export default function TransactionDetailModal({ visible, transaction, onClose }
                     ) : (
                         <FlatList
                             data={items}
-                            keyExtractor={(item) => item.id}
+                            keyExtractor={(item) => item.id.toString()}
                             renderItem={({ item }) => (
                                 <View style={[styles.detailItem, { borderBottomColor: colors.divider }]}>
                                     <Image source={{ uri: item.image_uri }} style={styles.detailImage} />

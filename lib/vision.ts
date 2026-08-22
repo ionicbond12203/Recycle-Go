@@ -1,8 +1,11 @@
 // lib/vision.ts
-import { Alert } from "react-native";
+import {
+    BillableApiLimitError,
+    fetchGoogleGenerativeVision,
+    fetchGoogleVision,
+} from './googleApiCostGuard';
 
 const GOOGLE_CLOUD_VISION_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY!;
-const API_URL = `https://vision.googleapis.com/v1/images:annotate?key=${GOOGLE_CLOUD_VISION_API_KEY}`;
 
 export interface AnalysisResult {
     material: string;
@@ -101,7 +104,7 @@ Return a JSON object with the exact keys:
     for (const model of modelsToTry) {
         try {
             const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${API_KEY}`;
-            const response = await fetch(url, {
+            const response = await fetchGoogleGenerativeVision(url, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json"
@@ -129,6 +132,7 @@ Return a JSON object with the exact keys:
                 console.warn(`Gemini model ${model} returned error status: ${response.status}`);
             }
         } catch (e) {
+            if (e instanceof BillableApiLimitError) throw e;
             console.warn(`Error running Gemini model ${model}:`, e);
         }
     }
@@ -162,15 +166,7 @@ async function analyzeImageWithGoogleVision(base64Image: string): Promise<string
             ],
         };
 
-        const response = await fetch(API_URL, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify(body),
-        });
-
-        const data = await response.json();
+        const data = await fetchGoogleVision(body, GOOGLE_CLOUD_VISION_API_KEY);
 
         if (!data.responses || !data.responses[0]) {
             console.warn("Vision API response empty");
@@ -207,6 +203,7 @@ async function analyzeImageWithGoogleVision(base64Image: string): Promise<string
         console.log("Google Vision Extracted labels:", allLabels);
         return [...new Set(allLabels)];
     } catch (error) {
+        if (error instanceof BillableApiLimitError) throw error;
         console.error("Error calling Vision API:", error);
         return [];
     }

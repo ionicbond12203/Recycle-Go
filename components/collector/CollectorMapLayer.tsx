@@ -2,16 +2,20 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React from 'react';
 import { Text, View } from 'react-native';
-import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
-import MapViewDirections from 'react-native-maps-directions';
+import MapView, { MapMarker, Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import Animated, {
   interpolate,
+  type SharedValue,
   useAnimatedStyle,
 } from 'react-native-reanimated';
+import type { ThemeColors } from '../../constants/Colors';
+import GuardedDirectionsPolyline from '../maps/GuardedDirectionsPolyline';
 import type { RouteMetrics } from '../../lib/algorithms';
 import { fetchElevationGain, fetchGreenRoute } from '../../lib/greenRouting';
+import { selectPaidRouteStops } from '../../lib/routeCostPolicy';
 import type { CollectorAppState, Job, MapType } from '../../types';
 import type { AlgorithmMode, Coordinate, NavigationMode } from '../../types/collector';
+import { collectorHomeStyles as styles } from './collectorHomeStyles';
 
 interface AnimatedMarkerProps {
   job: Job;
@@ -19,13 +23,12 @@ interface AnimatedMarkerProps {
   isInQueue: boolean;
   queueIndex: number;
   markerDistanceText: string;
-  pulseValue: any;
-  colors: any;
-  styles: any;
+  pulseValue: SharedValue<number>;
+  colors: ThemeColors;
   onPress: (job: Job) => void;
 }
 
-const AnimatedMarker = React.memo(function AnimatedMarker({ job, isSelected, isInQueue, queueIndex, markerDistanceText, pulseValue, colors, styles, onPress }: AnimatedMarkerProps) {
+const AnimatedMarker = React.memo(function AnimatedMarker({ job, isSelected, isInQueue, queueIndex, markerDistanceText, pulseValue, colors, onPress }: AnimatedMarkerProps) {
   const animatedRingStyle = useAnimatedStyle(() => ({
     transform: [{ scale: interpolate(pulseValue.value, [0, 1], [1, 2.5]) }],
     opacity: interpolate(pulseValue.value, [0, 0.5, 1], [0.6, 0.3, 0]),
@@ -35,7 +38,6 @@ const AnimatedMarker = React.memo(function AnimatedMarker({ job, isSelected, isI
     <Marker
       coordinate={{ latitude: job.latitude, longitude: job.longitude }}
       onPress={() => onPress(job)}
-      {...{} as any}
     >
       <View style={{ alignItems: 'center', justifyContent: 'center' }}>
         {!isInQueue && (
@@ -81,9 +83,8 @@ const AnimatedMarker = React.memo(function AnimatedMarker({ job, isSelected, isI
 
 interface CollectorMapLayerProps {
   mapRef: React.RefObject<MapView | null>;
-  collectorMarkerRef: React.RefObject<any>;
-  styles: any;
-  colors: any;
+  collectorMarkerRef: React.RefObject<MapMarker | null>;
+  colors: ThemeColors;
   height: number;
   mapType: MapType;
   region: Coordinate & { latitudeDelta: number; longitudeDelta: number };
@@ -97,11 +98,13 @@ interface CollectorMapLayerProps {
   activeQueue: Job[];
   routeInfo: { distance: number; duration: number } | null;
   algorithmMode: AlgorithmMode;
-  pulseValue: any;
+  pulseValue: SharedValue<number>;
   googleMapsApiKey: string;
+  showFullQueueRoute: boolean;
   onMarkerPress: (job: Job) => void;
   onRouteReady: (info: { distance: number; duration: number }) => void;
   onRouteMetricsReady: (metrics: RouteMetrics) => void;
+  onRouteError: (error: unknown) => void;
 }
 
 interface GreenRoutePolylineProps {
@@ -113,6 +116,7 @@ interface GreenRoutePolylineProps {
   strokeColor: string;
   onRouteReady: (info: { distance: number; duration: number }) => void;
   onRouteMetricsReady: (metrics: RouteMetrics) => void;
+  onRouteError: (error: unknown) => void;
 }
 
 function GreenRoutePolyline({
@@ -124,14 +128,12 @@ function GreenRoutePolyline({
   strokeColor,
   onRouteReady,
   onRouteMetricsReady,
+  onRouteError,
 }: GreenRoutePolylineProps) {
   const [coordinates, setCoordinates] = React.useState<Coordinate[]>([]);
-  const [failed, setFailed] = React.useState(false);
 
   React.useEffect(() => {
     let cancelled = false;
-    setCoordinates([]);
-    setFailed(false);
 
     fetchGreenRoute(origin, stops, apiKey)
       .then((result) => {
@@ -146,15 +148,15 @@ function GreenRoutePolyline({
       .catch((error) => {
         if (cancelled) return;
         console.error('Green route alternative failed:', error);
-        setFailed(true);
+        onRouteError(error);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [routeKey, origin, stops, apiKey, onRouteReady, onRouteMetricsReady]);
+  }, [routeKey, origin, stops, apiKey, onRouteReady, onRouteMetricsReady, onRouteError]);
 
-  if (failed || coordinates.length < 2) return null;
+  if (coordinates.length < 2) return null;
 
   return (
     <Polyline
@@ -170,7 +172,6 @@ function GreenRoutePolyline({
 export default function CollectorMapLayer({
   mapRef,
   collectorMarkerRef,
-  styles,
   colors,
   height,
   mapType,
@@ -187,29 +188,31 @@ export default function CollectorMapLayer({
   algorithmMode,
   pulseValue,
   googleMapsApiKey,
+  showFullQueueRoute,
   onMarkerPress,
   onRouteReady,
   onRouteMetricsReady,
+  onRouteError,
 }: CollectorMapLayerProps) {
-  const routeStops = React.useMemo(() => (
-    activeQueue.length > 0
-      ? activeQueue.map((job: Job) => ({ latitude: job.latitude, longitude: job.longitude }))
-      : activeJob
-        ? [{ latitude: activeJob.latitude, longitude: activeJob.longitude }]
-        : []
-  ), [activeQueue, activeJob]);
+  const routeStops = React.useMemo(
+    () => selectPaidRouteStops(appState, showFullQueueRoute, activeJob, activeQueue)
+      .map((job) => ({ latitude: job.latitude, longitude: job.longitude })),
+    [showFullQueueRoute, appState, activeQueue, activeJob]
+  );
   const routeKey = [
     activeJob?.id || 'route',
     algorithmMode,
     routeOrigin.latitude.toFixed(5),
     routeOrigin.longitude.toFixed(5),
-    activeQueue.map((job: Job) => job.id).join('-'),
+    showFullQueueRoute && appState === 'navigating'
+      ? activeQueue.map((job: Job) => job.id).join('-')
+      : 'active-leg',
   ].join(':');
 
   return (
     <MapView
       key={activeJob ? 'map-with-route' : 'map'}
-      {...{ ref: mapRef } as any}
+      ref={mapRef}
       style={styles.map}
       mapType={mapType}
       provider={PROVIDER_GOOGLE}
@@ -232,7 +235,6 @@ export default function CollectorMapLayer({
           markerDistanceText={(activeJob?.id === job.id && routeInfo) ? `${(routeInfo.distance).toFixed(1)} km` : job.distanceLabel}
           pulseValue={pulseValue}
           colors={colors}
-          styles={styles}
           onPress={(j) => {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
             onMarkerPress(j);
@@ -265,7 +267,7 @@ export default function CollectorMapLayer({
           <View style={styles.jobMarker}><MaterialCommunityIcons name="recycle" size={20} color="#fff" /></View>
         </Marker>
       )}
-      {(appState === 'request_received' || appState === 'navigating' || appState === 'driving') && activeJob && algorithmMode === 'green' && routeStops.length > 0 && (
+      {(appState === 'navigating' || appState === 'driving' || appState === 'arrived') && activeJob && algorithmMode === 'green' && routeStops.length > 0 && (
         <GreenRoutePolyline
           routeKey={routeKey}
           origin={routeOrigin}
@@ -275,11 +277,11 @@ export default function CollectorMapLayer({
           strokeColor="#2E7D32"
           onRouteReady={onRouteReady}
           onRouteMetricsReady={onRouteMetricsReady}
+          onRouteError={onRouteError}
         />
       )}
-      {(appState === 'request_received' || appState === 'navigating' || appState === 'driving') && activeJob && algorithmMode === 'standard' && (
-        <MapViewDirections
-          key={routeKey}
+      {(appState === 'navigating' || appState === 'driving' || appState === 'arrived') && activeJob && algorithmMode === 'standard' && (
+        <GuardedDirectionsPolyline
           origin={routeOrigin}
           destination={
             routeStops.length > 1
@@ -291,10 +293,10 @@ export default function CollectorMapLayer({
               ? routeStops.slice(0, -1)
               : undefined
           }
-          apikey={googleMapsApiKey || ""}
+          apiKey={googleMapsApiKey || ""}
           strokeWidth={appState === 'driving' && navigationMode === 'internal' ? 8 : 5}
           strokeColor={colors.mapRoute}
-          mode="DRIVING"
+          mode="driving"
           onReady={(result) => {
             onRouteReady({ distance: result.distance, duration: result.duration });
             // Compute path-sampled elevation for consistent measurement with Green mode
@@ -307,9 +309,10 @@ export default function CollectorMapLayer({
                   energyScore: 0,
                   mode: 'standard',
                 } as RouteMetrics);
-              }).catch(() => {});
+              }).catch(onRouteError);
             }
           }}
+          onError={onRouteError}
         />
       )}
     </MapView>

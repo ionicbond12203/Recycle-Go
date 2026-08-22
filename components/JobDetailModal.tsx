@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
-import React, { useEffect, useState } from "react";
-import { ActivityIndicator, FlatList, Image, Modal, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import React, { useCallback, useEffect, useState } from "react";
+import { ActivityIndicator, Alert, FlatList, Image, Linking, Modal, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { useLanguage } from "../contexts/LanguageContext";
 import { useTheme } from "../contexts/ThemeContext";
 import { supabase } from "../lib/supabase";
@@ -32,21 +33,13 @@ interface ScannedItem {
     created_at: string;
 }
 
-import { SafeAreaView } from "react-native-safe-area-context";
-
 export default function JobDetailModal({ visible, job, onClose, onProcess, onReject }: JobDetailModalProps) {
-    const { colors, isDark } = useTheme();
+    const { colors } = useTheme();
     const { t } = useLanguage();
     const [items, setItems] = useState<ScannedItem[]>([]);
     const [loading, setLoading] = useState(false);
 
-    useEffect(() => {
-        if (visible && job) {
-            fetchItems();
-        }
-    }, [visible, job]);
-
-    const fetchItems = async () => {
+    const fetchItems = useCallback(async () => {
         if (!job) return;
         setLoading(true);
         // Fetch items that are NOT linked to a transaction yet (pending)
@@ -63,7 +56,13 @@ export default function JobDetailModal({ visible, job, onClose, onProcess, onRej
             setItems(data || []);
         }
         setLoading(false);
-    };
+    }, [job]);
+
+    useEffect(() => {
+        if (visible) {
+            fetchItems();
+        }
+    }, [fetchItems, visible]);
 
     const renderItem = ({ item }: { item: ScannedItem }) => (
         <View style={[styles.itemCard, { backgroundColor: colors.backgroundSecondary }]}>
@@ -111,10 +110,8 @@ export default function JobDetailModal({ visible, job, onClose, onProcess, onRej
                         <TouchableOpacity
                             onPress={() => {
                                 if (job.phoneNumber) {
-                                    let { Linking, Alert } = require('react-native');
                                     Linking.openURL(`tel:${job.phoneNumber}`);
                                 } else {
-                                    let { Alert } = require('react-native');
                                     Alert.alert("No Phone", "Contributor hasn't provided a number");
                                 }
                             }}

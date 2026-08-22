@@ -23,7 +23,7 @@ export function useCollectorTransactions({ onConfirmed }: UseCollectorTransactio
   useEffect(() => {
     if (!currentTransactionId) return;
     const channel = supabase.channel(`transaction-${currentTransactionId}`)
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'transactions', filter: `id=eq.${currentTransactionId}` }, (payload: any) => {
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'transactions', filter: `id=eq.${currentTransactionId}` }, (payload) => {
         if (payload.new.status === 'confirmed') {
           setWaitingForConfirmation(false);
           setIsWeightModalOpen(false);

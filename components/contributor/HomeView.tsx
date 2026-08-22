@@ -7,6 +7,8 @@ import { useAuth } from "../../contexts/AuthContext";
 import { useLanguage } from "../../contexts/LanguageContext";
 import { useTheme } from "../../contexts/ThemeContext";
 import { getDailyTip } from "../../lib/gemini";
+import { getProfileDisplayName } from "../../lib/profileIdentity";
+import type { ContributorStats, ContributorTransaction } from "../../types/contributor";
 import LanguageSwitcher from "../LanguageSwitcher";
 import MaterialGuideModal, { MaterialType } from "./MaterialGuideModal";
 import TransactionDetailModal from "./TransactionDetailModal";
@@ -38,24 +40,24 @@ const CONTRIBUTOR_THEME = {
 };
 
 interface HomeViewProps {
-    stats: { points: number; savedCO2: string; recycled: string };
+    stats: ContributorStats;
     userLocation: { latitude: number; longitude: number } | null;
     avatarUrl?: string;
-    recentTransactions?: any[];
+    recentTransactions?: ContributorTransaction[];
     onStartScan: () => void;
     onManualAdd: () => void;
     onProfilePress?: () => void;
     activeTourStepKey?: string | null;
     tourTargetRefs?: {
-        startScan?: React.RefObject<any>;
-        manualAdd?: React.RefObject<any>;
-        locationStatus?: React.RefObject<any>;
-        languageSwitcher?: React.RefObject<any>;
-        profileAvatar?: React.RefObject<any>;
-        impactCard?: React.RefObject<any>;
-        recycleNow?: React.RefObject<any>;
-        recentActivity?: React.RefObject<any>;
-        dailyTip?: React.RefObject<any>;
+        startScan?: React.RefObject<View | null>;
+        manualAdd?: React.RefObject<View | null>;
+        locationStatus?: React.RefObject<View | null>;
+        languageSwitcher?: React.RefObject<View | null>;
+        profileAvatar?: React.RefObject<View | null>;
+        impactCard?: React.RefObject<View | null>;
+        recycleNow?: React.RefObject<View | null>;
+        recentActivity?: React.RefObject<View | null>;
+        dailyTip?: React.RefObject<View | null>;
     };
 }
 
@@ -65,7 +67,7 @@ export default function HomeView({ stats, userLocation, avatarUrl, recentTransac
     const theme = isDark ? CONTRIBUTOR_THEME.dark : CONTRIBUTOR_THEME.light;
     const { profile } = useAuth();
     const [selectedMaterial, setSelectedMaterial] = useState<MaterialType | null>(null);
-    const [selectedTransaction, setSelectedTransaction] = useState<any>(null);
+    const [selectedTransaction, setSelectedTransaction] = useState<ContributorTransaction | null>(null);
 
     // Dynamic Daily Tip
     const [dailyTip, setDailyTip] = useState<{ tip: string, url: string } | null>(null);
@@ -74,8 +76,7 @@ export default function HomeView({ stats, userLocation, avatarUrl, recentTransac
         getDailyTip(language).then(setDailyTip);
     }, [language]);
 
-    // Smart name fallback
-    const displayName = profile?.full_name || profile?.email?.split('@')[0] || "User";
+    const displayName = getProfileDisplayName(profile);
 
     const CATEGORIES = [
         { id: 'plastic', name: t('materials.plastic'), image: 'https://lh3.googleusercontent.com/aida-public/AB6AXuDubuQIHxWzXLCG7hUAdpkRlPKrNftWqs22AICNsGQSbZ8A67kAVVKk1nGdDOVGD5gyc6AJcJY3CF24yPyhCg4rAWhbDY6uu8KciHdP1wmhq_iGS9_mwpmAD7tMOAnwcSkOxVLGNYzvGP8x7u3SbhO57aJPv15znJ6xSjBd-SmyLiNomC74n2r2LO6JNVGAowmonhTJbZ4YnqW4ndtJIzJxsQuEg7BJkVZCd582coMioKpE-Py0VGz7oV7yOWIAMZo74t5Oih7jvc0' },
@@ -84,7 +85,7 @@ export default function HomeView({ stats, userLocation, avatarUrl, recentTransac
         { id: 'paper', name: t('materials.paper'), image: 'https://lh3.googleusercontent.com/aida-public/AB6AXuAaLmpEqaKEXkrdZbykArvnbQLQ4N6QfZcBJSps19_jMpcRkHUmcIK41_1eoimjehUfskB9KmwgXJ7rl-QQhAZkYqtOILk2C69BgYVBNqxwt72PNfUo023Z7gPQauZaP5jWlHlb2yfy_HexRebJ1kW9ubY43qJaFtEFGmWC6fW7JWK2NXOBadHasUPvUYrmgCLEs-SXAlGRppHyoxcA8FBmp5ey_98n8w0vvR0PwYJi6uqcros1d1ItFzn0XvLQS77KoxOgU02f-BE' }
     ];
 
-    const handleTransactionPress = (transaction: any) => {
+    const handleTransactionPress = (transaction: ContributorTransaction) => {
         setSelectedTransaction(transaction);
     };
 
@@ -143,7 +144,7 @@ export default function HomeView({ stats, userLocation, avatarUrl, recentTransac
                         <Text style={[styles.headerGreeting, { color: isDark ? "rgba(255,255,255,0.7)" : "rgba(255,255,255,0.85)" }]}>
                             {new Date().getHours() < 12 ? t('home.goodMorning') : t('home.goodAfternoon') || 'Welcome back'}
                         </Text>
-                        <Text style={[styles.headerName, { color: "#FFF" }]}>{displayName}</Text>
+                        <Text style={[styles.headerName, { color: "#FFF" }]}>{displayName || 'Loading profile...'}</Text>
                     </View>
                     <View style={styles.headerActions}>
                         <View ref={tourTargetRefs?.languageSwitcher} collapsable={false}>
@@ -287,8 +288,8 @@ export default function HomeView({ stats, userLocation, avatarUrl, recentTransac
 
                 {recentTransactions && recentTransactions.length > 0 ? (
                     <View style={styles.activityList}>
-                        {recentTransactions.map((transaction, i) => (
-                            <TouchableOpacity key={i} style={[styles.activityCard, { backgroundColor: theme.card, borderColor: theme.border, shadowColor: '#022C22' }]} onPress={() => handleTransactionPress(transaction)}>
+                        {recentTransactions.map((transaction) => (
+                            <TouchableOpacity key={transaction.id} style={[styles.activityCard, { backgroundColor: theme.card, borderColor: theme.border, shadowColor: '#022C22' }]} onPress={() => handleTransactionPress(transaction)}>
                                 <View style={[styles.activityIconCircle, { backgroundColor: isDark ? 'rgba(74,222,128,0.2)' : '#ecfdf5' }]}>
                                     <MaterialCommunityIcons name="check-decagram" size={24} color={theme.primary} />
                                 </View>

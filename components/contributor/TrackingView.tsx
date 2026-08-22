@@ -1,12 +1,16 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import React from "react";
-import { ActivityIndicator, Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import MapView, { Marker, PROVIDER_GOOGLE } from "react-native-maps";
-import MapViewDirections from "react-native-maps-directions";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import GuardedDirectionsPolyline from "../maps/GuardedDirectionsPolyline";
 import { useLanguage } from "../../contexts/LanguageContext";
 import { useTheme } from "../../contexts/ThemeContext";
+import { getHaversineDistance } from "../../lib/algorithms";
+import { shouldNotifyBillableApiError } from "../../lib/googleApiCostGuard";
+import { shouldRefreshRoute } from "../../lib/routeRefreshPolicy";
+import type { Coordinate } from "../../types/collector";
 
 const GOOGLE_MAPS_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY!;
 
@@ -14,8 +18,6 @@ interface TrackingViewProps {
     userLocation: { latitude: number; longitude: number } | null;
     collectorLocation: { latitude: number; longitude: number } | null;
     routeInfo: { distance: number; duration: number } | null;
-    loading: boolean;
-    onShareLocation: () => void;
     onOpenChat: () => void;
     onCallCollector: () => void;
     onBack: () => void;
@@ -44,6 +46,38 @@ export default function TrackingView({
     const insets = useSafeAreaInsets();
     const mapRef = React.useRef<MapView>(null);
     const markerRef = React.useRef<any>(null);
+    const [routeOrigin, setRouteOrigin] = React.useState<Coordinate | null>(null);
+    const lastRouteRefreshAtRef = React.useRef(0);
+
+    // Keep the truck marker live, but refresh the billable Directions route at
+    // most once per minute and only after meaningful movement. A five-minute
+    // maximum refresh keeps ETA reasonably current on slower trips.
+    React.useEffect(() => {
+        if (!collectorLocation) {
+            setRouteOrigin(null);
+            lastRouteRefreshAtRef.current = 0;
+            return;
+        }
+
+        if (!routeOrigin) {
+            setRouteOrigin(collectorLocation);
+            lastRouteRefreshAtRef.current = Date.now();
+            return;
+        }
+
+        const now = Date.now();
+        const elapsed = now - lastRouteRefreshAtRef.current;
+        const movedMeters = getHaversineDistance(
+            routeOrigin.latitude,
+            routeOrigin.longitude,
+            collectorLocation.latitude,
+            collectorLocation.longitude
+        );
+        if (shouldRefreshRoute(elapsed, movedMeters)) {
+            setRouteOrigin(collectorLocation);
+            lastRouteRefreshAtRef.current = now;
+        }
+    }, [collectorLocation, routeOrigin]);
 
     // Auto-focus on user location when first loaded (before collector tracking)
     React.useEffect(() => {
@@ -55,7 +89,7 @@ export default function TrackingView({
                 longitudeDelta: 0.01,
             }, 1000);
         }
-    }, [userLocation]);
+    }, [collectorLocation, userLocation]);
 
     // Fit to both locations when collector is tracking
     React.useEffect(() => {
@@ -76,16 +110,20 @@ export default function TrackingView({
 
     const renderMapContent = () => (
         <>
-            {collectorLocation && userLocation && (
-                <MapViewDirections
-                    key={`route-${collectorLocation.latitude}-${collectorLocation.longitude}`}
-                    origin={collectorLocation}
+            {routeOrigin && userLocation && (
+                <GuardedDirectionsPolyline
+                    origin={routeOrigin}
                     destination={userLocation}
-                    apikey={GOOGLE_MAPS_API_KEY}
+                    apiKey={GOOGLE_MAPS_API_KEY}
                     strokeWidth={5}
                     strokeColor={colors.trackingBlue}
-                    optimizeWaypoints={true}
                     onReady={(result) => setRouteInfo({ distance: result.distance, duration: result.duration })}
+                    onError={(error) => {
+                        console.error('Contributor route refresh failed:', error);
+                        if (shouldNotifyBillableApiError(error)) {
+                            Alert.alert('Google API cost protection', error instanceof Error ? error.message : 'Route refresh was blocked.');
+                        }
+                    }}
                 />
             )}
             {collectorLocation && (

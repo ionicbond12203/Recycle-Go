@@ -71,7 +71,7 @@ const SettingItem = ({
 );
 
 export default function AccountScreen() {
-  const { colors, isDark, toggleTheme } = useTheme(); // We will use isDark to toggle between our custom DESIGN palette
+  const { isDark, toggleTheme } = useTheme();
   const { t, language, setLanguage } = useLanguage();
   const { user, profile, signOut } = useAuth();
   const router = useRouter();

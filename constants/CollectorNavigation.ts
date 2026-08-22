@@ -1,0 +1,11 @@
+import { GameMechanics } from './GameMechanics';
+
+export const CAMERA_UPDATE_INTERVAL_MS = 900;
+export const DRIVER_MARKER_UPDATE_INTERVAL_MS = 800;
+export const SUPABASE_SYNC_INTERVAL_MS = 10_000;
+export const ROUTE_REFRESH_MIN_INTERVAL_MS = 60_000;
+export const ROUTE_REFRESH_MAX_INTERVAL_MS = 300_000;
+export const ROUTE_REFRESH_DISTANCE_M = 100;
+export const TURN_DISTANCE_UPDATE_INTERVAL_MS = 900;
+export const TURN_DISTANCE_DELTA_M = 15;
+export const DRIVING_VIEW_CONFIG = GameMechanics.MAP.DRIVING_VIEW;

@@ -5,19 +5,10 @@ import LinearGradient from "react-native-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLanguage } from "../../contexts/LanguageContext";
 import { useTheme } from "../../contexts/ThemeContext";
-
-interface ScannedItem {
-    imageUri: string;
-    labels: string[];
-    material: string;
-    points: number;
-    co2: string;
-    name: string;
-    recyclable: boolean;
-}
+import type { ContributorScannedItem } from "../../types/contributor";
 
 interface ScanResultProps {
-    item: ScannedItem;
+    item: ContributorScannedItem;
     onAddToCart: () => void;
     onCancel: () => void;
 }

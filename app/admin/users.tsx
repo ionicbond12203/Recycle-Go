@@ -127,7 +127,7 @@ export default function UsersManager() {
                             await supabase.from('contributors').delete().eq('id', userId);
 
                             // 3. Delete the profile
-                            const { data, error, status } = await supabase
+                            const { data, error } = await supabase
                                 .from('profiles')
                                 .delete()
                                 .eq('id', userId)

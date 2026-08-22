@@ -1,12 +1,13 @@
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import React from 'react';
 import { FlatList, Image, Modal, Text, TouchableOpacity, View } from 'react-native';
+import type { ThemeColors } from '../../constants/Colors';
 import type { Job } from '../../types';
+import { collectorHomeStyles as styles } from './collectorHomeStyles';
 
 interface ContributorListModalProps {
   visible: boolean;
-  styles: any;
-  colors: any;
+  colors: ThemeColors;
   isDark: boolean;
   availableJobs: Job[];
   onClose: () => void;
@@ -15,7 +16,6 @@ interface ContributorListModalProps {
 
 export default function ContributorListModal({
   visible,
-  styles,
   colors,
   isDark,
   availableJobs,

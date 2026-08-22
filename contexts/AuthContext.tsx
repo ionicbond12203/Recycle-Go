@@ -2,18 +2,14 @@
 import type { Session, User } from '@supabase/supabase-js';
 import { useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import React, { createContext, ReactNode, useContext, useEffect, useState } from 'react';
-import { Alert } from 'react-native';
+import React, { createContext, ReactNode, useContext, useEffect, useRef, useState } from 'react';
+import { Alert, Linking } from 'react-native';
 import { supabase } from '../lib/supabase';
 
 // Needed for web browser redirect
 WebBrowser.maybeCompleteAuthSession();
 
-// Your Google Web Client ID
-const GOOGLE_WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID!;
-
-// Supabase OAuth redirect URL
-const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL!;
+const AUTH_PROFILE_VALIDATION_INTERVAL_MS = 300_000;
 
 export type UserRole = 'contributor' | 'collector' | 'admin';
 
@@ -57,6 +53,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const [isGuest, setIsGuest] = useState(false);
     const [pendingRole, setPendingRole] = useState<UserRole | null>(null);
     const [isRevoking, setIsRevoking] = useState(false);
+    const loadUserRoleRef = useRef<(userId: string) => Promise<void>>(async () => {});
+    const handleAuthRedirectRef = useRef<(url: string) => Promise<void>>(async () => {});
 
     // Listen to auth state changes
     useEffect(() => {
@@ -68,18 +66,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setSession(session);
             setUser(session?.user ?? null);
             if (session?.user) {
-                await loadUserRole(session.user.id);
+                await loadUserRoleRef.current(session.user.id);
             }
             setLoading(false);
         });
 
         // 1. Initial URL check (for deep links that open the app)
-        const { Linking } = require('react-native');
         Linking.getInitialURL().then((url: string | null) => {
             if (url) {
                 console.log('App opened with initial URL:', url);
                 if (url.includes('access_token')) {
-                    handleAuthRedirect(url);
+                    handleAuthRedirectRef.current(url);
                 }
             }
         });
@@ -88,7 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const handleDeepLink = (event: { url: string }) => {
             console.log('Global Deep link received:', event.url);
             if (event.url.includes('access_token')) {
-                handleAuthRedirect(event.url);
+                handleAuthRedirectRef.current(event.url);
             }
         };
         const subscription = Linking.addEventListener('url', handleDeepLink);
@@ -106,7 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 if (session?.user) {
                     // Only load role if we haven't just manually done it? 
                     // Actually, let's just make loadUserRole efficient.
-                    loadUserRole(session.user.id);
+                    loadUserRoleRef.current(session.user.id);
                 } else {
                     setUserRole(null);
                     setProfile(null);
@@ -127,14 +124,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     useEffect(() => {
         if (!user || isGuest || user.id === 'dev-admin-id') return;
 
-        // Check if user still exists every 30 seconds for security revocation
+        // Auth events are primary; periodically revalidate as a revocation fallback.
         // Silence the log to prevent terminal clutter
         const interval = setInterval(() => {
-            loadUserRole(user.id);
-        }, 30000);
+            loadUserRoleRef.current(user.id);
+        }, AUTH_PROFILE_VALIDATION_INTERVAL_MS);
 
         return () => clearInterval(interval);
-    }, [user?.id, isGuest]);
+    }, [user, isGuest]);
 
     const loadUserRole = async (userId: string) => {
         // Skip check for mock dev admin
@@ -409,6 +406,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setLoading(false);
         }
     };
+
+    loadUserRoleRef.current = loadUserRole;
+    handleAuthRedirectRef.current = handleAuthRedirect;
 
     const value: AuthContextType = {
         user,

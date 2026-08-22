@@ -14,12 +14,12 @@ export default function AdminMap() {
     const [contributors, setContributors] = useState<any[]>([]);
 
     // Default region (KL)
-    const [region, setRegion] = useState({
+    const region = {
         latitude: 3.1390,
         longitude: 101.6869,
         latitudeDelta: 0.1,
         longitudeDelta: 0.1,
-    });
+    };
 
     useEffect(() => {
         // Fetch active collectors

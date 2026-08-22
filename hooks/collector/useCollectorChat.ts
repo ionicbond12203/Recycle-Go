@@ -25,7 +25,7 @@ export function useCollectorChat(activeJob: Job | null, collectorId: string | nu
 
     const channel = supabase
       .channel(`chat-home-${collectorId}`)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (payload: any) => {
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (payload) => {
         const newMsg = payload.new as ChatMessage;
         console.log("New message received:", newMsg);
 

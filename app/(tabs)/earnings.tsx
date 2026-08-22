@@ -6,7 +6,6 @@ import LinearGradient from "react-native-linear-gradient";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { GameMechanics } from "../../constants/GameMechanics";
 import { useAuth } from "../../contexts/AuthContext";
-import { useLanguage } from "../../contexts/LanguageContext";
 import { useTheme } from "../../contexts/ThemeContext";
 import { supabase } from "../../lib/supabase";
 import { Transaction } from "../../types";
@@ -14,9 +13,7 @@ import { Transaction } from "../../types";
 export default function EarningsScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const { colors, isDark } = useTheme();
-  const { t } = useLanguage();
-  const [balance, setBalance] = useState(0);
+  const { isDark } = useTheme();
   const [totalWeight, setTotalWeight] = useState(0);
   const [history, setHistory] = useState<Transaction[]>([]);
   const [showAllHistory, setShowAllHistory] = useState(false);
@@ -65,9 +62,8 @@ export default function EarningsScreen() {
     if (!user) return;
 
     const fetchBalance = async () => {
-      const { data } = await supabase.from('collectors').select('wallet_balance, total_weight').eq('id', user.id).single();
+      const { data } = await supabase.from('collectors').select('total_weight').eq('id', user.id).single();
       if (data) {
-        setBalance(Number(data.wallet_balance || 0));
         setTotalWeight(Number(data.total_weight || 0));
       }
     };
@@ -94,9 +90,6 @@ export default function EarningsScreen() {
         table: 'collectors',
         filter: `id=eq.${user.id}`
       }, (payload) => {
-        if (payload.new.wallet_balance !== undefined) {
-          setBalance(Number(payload.new.wallet_balance));
-        }
         if (payload.new.total_weight !== undefined) {
           setTotalWeight(Number(payload.new.total_weight));
         }

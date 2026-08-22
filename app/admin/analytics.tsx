@@ -1,6 +1,6 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTheme } from "../../contexts/ThemeContext";
@@ -11,11 +11,7 @@ export default function AnalyticsView() {
     const { colors } = useTheme();
     const [stats, setStats] = useState<any>({ plastic: 0, glass: 0, paper: 0, metal: 0, total: 0, co2: 0, trees: 0, water: 0 });
 
-    useEffect(() => {
-        fetchStats();
-    }, []);
-
-    const fetchStats = async () => {
+    const fetchStats = useCallback(async () => {
         // Mocking some aggregation locally since we might not have a dedicated stats table
         // Real app would use an RPC call or view
         const { data } = await supabase.from('scanned_items').select('material, co2_saved');
@@ -35,7 +31,7 @@ export default function AnalyticsView() {
 
         // Impact Formulas:
         // 1 Mature Tree absorbs ~21kg CO2 per year
-        stats.trees = counts.co2 / 21;
+        const trees = counts.co2 / 21;
 
         // Water Savings (approx): 
         // Plastic: ~5.7L per kg
@@ -44,10 +40,14 @@ export default function AnalyticsView() {
         // Metal: ~14L per kg
         // Averaging to a rough estimate based on material count (assuming 0.5kg avg weight per item)
         const estWeight = counts.total * 0.5;
-        stats.water = estWeight * 10; // Simplified average
+        const water = estWeight * 10; // Simplified average
 
-        setStats({ ...counts, trees: stats.trees, water: stats.water });
-    };
+        setStats({ ...counts, trees, water });
+    }, []);
+
+    useEffect(() => {
+        fetchStats();
+    }, [fetchStats]);
 
     const Bar = ({ label, value, color }: { label: string, value: number, color: string }) => {
         const percentage = stats.total > 0 ? (value / stats.total) * 100 : 0;
