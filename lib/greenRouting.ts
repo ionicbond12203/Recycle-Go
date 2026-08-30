@@ -1,6 +1,7 @@
 import type { Coordinate } from '../types/collector';
-import type { RouteMetrics } from './algorithms';
+import type { RouteMetrics } from './algorithmsCameraReady';
 import { fetchGoogleDirections, fetchGoogleElevation } from './googleApiCostGuard';
+import { estimateLegEnergyWh } from './vehicleEnergyModel';
 
 type RouteSource = 'standard' | 'avoidHighways';
 
@@ -9,6 +10,7 @@ interface DirectionsRoute {
   legs?: {
     distance?: { value?: number };
     duration?: { value?: number };
+    duration_in_traffic?: { value?: number };
   }[];
 }
 
@@ -62,17 +64,16 @@ export function decodePolyline(encoded: string): Coordinate[] {
 }
 
 function summarizeRoute(route: DirectionsRoute) {
-  const legs = route.legs || [];
-  return legs.reduce(
+  return (route.legs || []).reduce(
     (total, leg) => ({
       distance: total.distance + (leg.distance?.value || 0),
-      duration: total.duration + (leg.duration?.value || 0),
+      duration: total.duration + (leg.duration_in_traffic?.value ?? leg.duration?.value ?? 0),
     }),
     { distance: 0, duration: 0 }
   );
 }
 
-export function sampleCoordinates(coordinates: Coordinate[], maxSamples = 24) {
+export function sampleCoordinates(coordinates: Coordinate[], maxSamples = 24): Coordinate[] {
   if (coordinates.length <= maxSamples) return coordinates;
 
   const sampled: Coordinate[] = [];
@@ -84,35 +85,26 @@ export function sampleCoordinates(coordinates: Coordinate[], maxSamples = 24) {
   return sampled;
 }
 
-export async function fetchElevationGain(coordinates: Coordinate[], apiKey: string) {
+export async function fetchElevationGain(coordinates: Coordinate[], apiKey: string): Promise<number> {
   const samples = sampleCoordinates(coordinates);
   if (samples.length < 2) return 0;
 
   const data = await fetchGoogleElevation(samples, apiKey);
-
-  if (data?.status !== 'OK' || !Array.isArray(data.results)) {
-    return 0;
-  }
+  if (data?.status !== 'OK' || !Array.isArray(data.results)) return 0;
 
   let gain = 0;
   for (let i = 1; i < data.results.length; i += 1) {
-    const prev = data.results[i - 1]?.elevation;
+    const previous = data.results[i - 1]?.elevation;
     const next = data.results[i]?.elevation;
-    if (typeof prev === 'number' && typeof next === 'number') {
-      gain += Math.max(0, next - prev);
+    if (typeof previous === 'number' && typeof next === 'number') {
+      gain += Math.max(0, next - previous);
     }
   }
   return gain;
 }
 
-function candidateEnergy(distance: number, duration: number, elevationGain: number, source: RouteSource) {
-  const rollingResistance = distance * 1.0;
-  const elevationPenalty = elevationGain * 25.0;
-  const idlePenalty = duration * 0.5;
-  const localRoadFactor = source === 'avoidHighways' ? 0.82 : 1;
-  // Only discount rolling resistance and idle penalty (lower speed = less aerodynamic drag + less congestion).
-  // Elevation penalty is gravity-based and unaffected by road type.
-  return (rollingResistance + idlePenalty) * localRoadFactor + elevationPenalty;
+function candidateEnergyWh(distance: number, duration: number, elevationGain: number): number {
+  return estimateLegEnergyWh(distance, duration, elevationGain).totalWh;
 }
 
 async function fetchDirectionsCandidates(
@@ -129,10 +121,7 @@ async function fetchDirectionsCandidates(
     avoidHighways: source === 'avoidHighways',
   }, apiKey);
 
-  if (json?.status !== 'OK' || !Array.isArray(json.routes)) {
-    return [];
-  }
-
+  if (json?.status !== 'OK' || !Array.isArray(json.routes)) return [];
   return json.routes.map((route: DirectionsRoute) => ({ source, route }));
 }
 
@@ -146,10 +135,10 @@ async function scoreCandidate(
 
   const coordinates = decodePolyline(encoded);
   const { distance, duration } = summarizeRoute(route);
-  if (!coordinates.length || !distance || !duration) return null;
+  if (coordinates.length < 2 || distance <= 0 || duration <= 0) return null;
 
   const elevationGain = await fetchElevationGain(coordinates, apiKey);
-  const energyScore = candidateEnergy(distance, duration, elevationGain, source);
+  const energyScore = candidateEnergyWh(distance, duration, elevationGain);
 
   return {
     source,
@@ -185,11 +174,12 @@ async function fetchBestGreenLeg(origin: Coordinate, destination: Coordinate, ap
   }
 
   const standard = scored.find((candidate) => candidate.source === 'standard') || scored[0];
-  const best = scored.reduce((currentBest, candidate) =>
-    candidate.energyScore < currentBest.energyScore ? candidate : currentBest
-    , standard);
+  const selected = scored.reduce(
+    (best, candidate) => candidate.energyScore < best.energyScore ? candidate : best,
+    standard
+  );
 
-  return { selected: best, standard };
+  return { selected, standard };
 }
 
 export async function fetchGreenRoute(
@@ -197,9 +187,7 @@ export async function fetchGreenRoute(
   stops: Coordinate[],
   apiKey: string
 ): Promise<GreenRouteResult> {
-  if (stops.length === 0) {
-    throw new Error('Green route requires at least one stop.');
-  }
+  if (stops.length === 0) throw new Error('Green route requires at least one stop.');
 
   let current = origin;
   let coordinates: Coordinate[] = [];
@@ -237,7 +225,7 @@ export async function fetchGreenRoute(
       duration,
       elevationGain,
       energyScore,
-      standardEnergy: Math.max(standardEnergy, energyScore),
+      standardEnergy,
       standardDistance,
       standardDuration,
       standardElevationGain,
