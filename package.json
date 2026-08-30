@@ -13,14 +13,15 @@
     "test:cost-guard": "node --experimental-strip-types tests/googleApiCostGuard.test.ts && node --experimental-strip-types tests/googleApiKillSwitch.test.ts && node --experimental-strip-types tests/routeCostPolicy.test.ts",
     "test:collector-domain": "node --experimental-strip-types tests/collectorJobMapper.test.ts",
     "test:identity": "node --experimental-strip-types tests/profileIdentity.test.ts",
-    "test": "npm run test:cost-guard && npm run test:collector-domain && npm run test:identity"
+    "test:energy-model": "node --experimental-strip-types tests/vehicleEnergyModel.test.ts",
+    "test": "npm run test:cost-guard && npm run test:collector-domain && npm run test:identity && npm run test:energy-model"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.1.1",
     "@google/generative-ai": "^0.24.1",
     "@react-native-async-storage/async-storage": "^2.2.0",
     "@react-native-community/blur": "^4.4.1",
-    "@react-navigation/bottom-tabs": "^7.4.0",
+    "@react-navigation/bottom-tabs": "^7.4.1",
     "@react-navigation/elements": "^2.6.3",
     "@react-navigation/native": "^7.1.8",
     "@supabase/supabase-js": "^2.103.2",
@@ -55,7 +56,7 @@
     "react-dom": "19.2.0",
     "react-native": "0.83.6",
     "react-native-gesture-handler": "~2.30.0",
-    "react-native-get-random-values": "~1.11.0",
+    "react-native-get-random-values": "^1.11.0",
     "react-native-google-places-autocomplete": "^2.6.4",
     "react-native-linear-gradient": "^2.8.3",
     "react-native-maps": "1.27.2",
