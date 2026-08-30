@@ -1,6 +1,6 @@
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { PanResponder } from 'react-native';
-import { solveRealTSP, type Point, type RouteMetrics } from '../../lib/algorithms';
+import { solveRealTSP, type Point, type RouteMetrics } from '../../lib/algorithmsCameraReady';
 import type { Job } from '../../types';
 import type { AlgorithmMode, Coordinate } from '../../types/collector';
 
@@ -68,20 +68,26 @@ export function useCollectorNavigation({
 
     routeOptimizationInFlightRef.current = true;
     const currentLocation = getCurrentLocation();
-    const startPoint: Point = { id: 'start', latitude: currentLocation.latitude, longitude: currentLocation.longitude };
+    const startPoint: Point = {
+      id: 'start',
+      latitude: currentLocation.latitude,
+      longitude: currentLocation.longitude,
+    };
+
     try {
       const result = await solveRealTSP(startPoint, activeQueue, googleMapsApiKey, mode);
-      const optimizedJobs = result.path.slice(1).map((p: Point) =>
-        activeQueue.find((j: Job) => j.id === p.id)
-      ).filter(Boolean) as Job[];
+      const optimizedJobs = result.path
+        .slice(1)
+        .map((point: Point) => activeQueue.find((job: Job) => job.id === point.id))
+        .filter(Boolean) as Job[];
 
       setActiveQueue(optimizedJobs);
       setRouteMetrics(result.metrics);
       setActiveJob(optimizedJobs[0]);
       onOptimizationSuccess?.();
-    } catch (err) {
-      console.error("Optimization failed:", err);
-      onOptimizationError?.(err);
+    } catch (error) {
+      console.error('Optimization failed:', error);
+      onOptimizationError?.(error);
     } finally {
       routeOptimizationInFlightRef.current = false;
     }
