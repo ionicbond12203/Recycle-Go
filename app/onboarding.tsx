@@ -1,10 +1,9 @@
 import { Feather } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
-import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
   FlatList,
   FlatListProps,
@@ -28,18 +27,27 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Assets } from "../constants/Assets";
+import { Assets, OnboardingColors, type OnboardingPalette } from "../constants/Assets";
 import { useLanguage } from "../contexts/LanguageContext";
 import { useTheme } from "../contexts/ThemeContext";
 
 /**
  * Design rules for this screen, kept deliberately narrow so it stays consistent:
- * - One accent: colors.onboardingAction. Everything sitting on the panel is white
- *   or a white alpha, so no second hue is introduced.
+ * - One accent: the forest green in OnboardingColors. Everything sitting on the
+ *   panel is white or a white alpha, so no second hue is introduced.
  * - Radius scale: panel 32, CTA is a pill, dots 4. Nothing else is rounded.
  * - Spacing rhythm: multiples of 4, laid out with gap rather than stacked margins.
  * - Motion: parallax and fade tied to the scroll offset (spatial continuity) plus a
  *   120ms press response. Nothing else moves, and Reduce Motion drops it to a fade.
+ *
+ * The art follows one drawing language rather than one composition. Shared: a
+ * single stroke weight derived from the glyph size (Feather draws a 2px stroke in
+ * a 24px box, so stroke = glyph / 12 keeps hand-drawn edges and glyph edges the
+ * same weight), the accent plus two tints of it, solid mass for the subject and
+ * outline for context, and every object standing on one common ground line. Not
+ * shared: the composition. Scan is a centred frame, pickup is a left-to-right
+ * street scene, growth is a vertical column, so the three read as three pictures
+ * of the same product rather than one template with the icons swapped.
  */
 const SPACING = 8;
 const PANEL_RADIUS = 32;
@@ -55,18 +63,18 @@ const DESC_LINE_HEIGHT = 24;
 const TITLE_LINES = 2;
 const DESC_LINES = 4;
 
-const ON_PANEL = "#FFFFFF";
-const ON_PANEL_MUTED = "rgba(255, 255, 255, 0.82)";
-const ON_PANEL_DIM = "rgba(255, 255, 255, 0.45)";
-const MEDIA_DISC = "rgba(46, 124, 130, 0.10)";
+/** Scene stages are wider than they are tall; the art fills the box it is given. */
+const STAGE_RATIO = 0.66;
 
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 const PRESS_IN = { duration: 120, easing: EASE_OUT } as const;
 const PRESS_OUT = { duration: 160, easing: EASE_OUT } as const;
 
+type SceneId = (typeof Assets.ONBOARDING)[keyof typeof Assets.ONBOARDING];
+
 type Slide = {
   key: string;
-  uri: string;
+  scene: SceneId;
   title: string;
   description: string;
 };
@@ -80,7 +88,428 @@ const tap = (run: () => Promise<unknown>) => {
   run().catch(() => { });
 };
 
-function Dot({ index, scrollX, width }: { index: number; scrollX: SharedValue<number>; width: number }) {
+/** Derives the art's tints from the theme token, so the palette can never drift. */
+function withAlpha(hex: string, alpha: number) {
+  const match = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!match) return hex;
+  const value = parseInt(match[1], 16);
+  return `rgba(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}, ${alpha})`;
+}
+
+type SceneMetrics = {
+  /** Every Feather glyph in the art renders at this size. */
+  glyph: number;
+  /** Primary stroke, matched to the glyph's own 2-in-24 stroke ratio. */
+  stroke: number;
+  /** Secondary stroke for the smaller objects in a scene. */
+  hair: number;
+  /** Y of the ground line's top edge, measured from the stage bottom. */
+  base: number;
+  groundY: number;
+  groundHeight: number;
+};
+
+type ScenePalette = {
+  accent: string;
+  soft: string;
+  mid: string;
+  faint: string;
+  surface: string;
+};
+
+type SceneProps = ScenePalette & { size: number; m: SceneMetrics };
+
+/**
+ * Scan: a bottle held inside a scanner viewfinder, coins standing beside it.
+ * Reads as "point the camera at a recyclable, get paid" without the caption.
+ */
+function ScanScene({ size, m, accent, soft, surface }: SceneProps) {
+  const frameWidth = size * 0.4;
+  const frameHeight = size * 0.5;
+  const corner = size * 0.085;
+  const cornerRadius = size * 0.03;
+
+  return (
+    <>
+      <View style={{ position: "absolute", left: size * 0.3, bottom: m.base, alignItems: "center" }}>
+        <View
+          style={{
+            width: size * 0.075,
+            height: size * 0.028,
+            borderRadius: size * 0.012,
+            backgroundColor: accent,
+          }}
+        />
+        <View
+          style={{
+            width: size * 0.06,
+            height: size * 0.055,
+            borderLeftWidth: m.hair,
+            borderRightWidth: m.hair,
+            borderColor: accent,
+            backgroundColor: surface,
+          }}
+        />
+        <View
+          style={{
+            width: size * 0.17,
+            height: size * 0.28,
+            borderRadius: size * 0.05,
+            borderWidth: m.stroke,
+            borderColor: accent,
+            backgroundColor: soft,
+            marginTop: -m.hair,
+          }}
+        />
+      </View>
+
+      <View
+        style={{
+          position: "absolute",
+          left: size * 0.185,
+          bottom: m.base - size * 0.055,
+          width: frameWidth,
+          height: frameHeight,
+        }}
+      >
+        <View
+          style={[
+            styles.sceneCorner,
+            {
+              top: 0,
+              left: 0,
+              width: corner,
+              height: corner,
+              borderColor: accent,
+              borderTopWidth: m.stroke,
+              borderLeftWidth: m.stroke,
+              borderTopLeftRadius: cornerRadius,
+            },
+          ]}
+        />
+        <View
+          style={[
+            styles.sceneCorner,
+            {
+              top: 0,
+              right: 0,
+              width: corner,
+              height: corner,
+              borderColor: accent,
+              borderTopWidth: m.stroke,
+              borderRightWidth: m.stroke,
+              borderTopRightRadius: cornerRadius,
+            },
+          ]}
+        />
+        <View
+          style={[
+            styles.sceneCorner,
+            {
+              bottom: 0,
+              left: 0,
+              width: corner,
+              height: corner,
+              borderColor: accent,
+              borderBottomWidth: m.stroke,
+              borderLeftWidth: m.stroke,
+              borderBottomLeftRadius: cornerRadius,
+            },
+          ]}
+        />
+        <View
+          style={[
+            styles.sceneCorner,
+            {
+              bottom: 0,
+              right: 0,
+              width: corner,
+              height: corner,
+              borderColor: accent,
+              borderBottomWidth: m.stroke,
+              borderRightWidth: m.stroke,
+              borderBottomRightRadius: cornerRadius,
+            },
+          ]}
+        />
+        <View
+          style={{
+            position: "absolute",
+            left: size * 0.03,
+            right: size * 0.03,
+            top: frameHeight * 0.46,
+            height: m.stroke,
+            borderRadius: m.stroke / 2,
+            backgroundColor: accent,
+          }}
+        />
+      </View>
+
+      <View
+        style={{
+          position: "absolute",
+          left: size * 0.755,
+          bottom: m.base,
+          width: size * 0.14,
+          height: size * 0.14,
+          borderRadius: size * 0.07,
+          borderWidth: m.hair,
+          borderColor: accent,
+          backgroundColor: surface,
+        }}
+      />
+      <View
+        style={{
+          position: "absolute",
+          left: size * 0.62,
+          bottom: m.base,
+          width: size * 0.19,
+          height: size * 0.19,
+          borderRadius: size * 0.095,
+          borderWidth: m.stroke,
+          borderColor: accent,
+          backgroundColor: soft,
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <Text
+          allowFontScaling={false}
+          style={{
+            color: accent,
+            fontSize: size * 0.072,
+            fontWeight: "800",
+            letterSpacing: -size * 0.001,
+          }}
+        >
+          RM
+        </Text>
+      </View>
+    </>
+  );
+}
+
+/**
+ * Pickup: a bin waiting at a door on the left, a collection truck arriving from
+ * the right. The empty middle is the point — the distance is what gets covered
+ * for you.
+ */
+function PickupScene({ size, m, accent, soft, mid, surface }: SceneProps) {
+  return (
+    <>
+      <View
+        style={{
+          position: "absolute",
+          left: size * 0.05,
+          bottom: m.base,
+          width: size * 0.22,
+          height: size * 0.4,
+          borderWidth: m.stroke,
+          borderColor: accent,
+          borderTopLeftRadius: size * 0.11,
+          borderTopRightRadius: size * 0.11,
+          backgroundColor: surface,
+        }}
+      >
+        <View
+          style={{
+            position: "absolute",
+            right: size * 0.03,
+            bottom: size * 0.17,
+            width: size * 0.032,
+            height: size * 0.032,
+            borderRadius: size * 0.016,
+            backgroundColor: accent,
+          }}
+        />
+      </View>
+
+      <View
+        style={{
+          position: "absolute",
+          left: size * 0.33,
+          bottom: m.base,
+          width: size * 0.19,
+          height: size * 0.22,
+          borderWidth: m.hair,
+          borderColor: accent,
+          borderRadius: size * 0.025,
+          backgroundColor: soft,
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <Feather name="refresh-cw" size={m.glyph * 0.44} color={accent} />
+      </View>
+      <View
+        style={{
+          position: "absolute",
+          left: size * 0.31,
+          bottom: m.base + size * 0.22 - m.hair,
+          width: size * 0.23,
+          height: m.hair * 1.8,
+          borderRadius: m.hair,
+          backgroundColor: accent,
+        }}
+      />
+
+      <View
+        style={{
+          position: "absolute",
+          right: size * 0.32,
+          bottom: m.base + size * 0.17,
+          width: size * 0.1,
+          height: m.hair * 0.9,
+          borderRadius: m.hair,
+          backgroundColor: mid,
+        }}
+      />
+      <View
+        style={{
+          position: "absolute",
+          right: size * 0.34,
+          bottom: m.base + size * 0.1,
+          width: size * 0.07,
+          height: m.hair * 0.9,
+          borderRadius: m.hair,
+          backgroundColor: mid,
+        }}
+      />
+
+      <View style={{ position: "absolute", right: size * 0.03, bottom: m.base - m.glyph * 0.1 }}>
+        <Feather name="truck" size={m.glyph} color={accent} />
+      </View>
+    </>
+  );
+}
+
+/**
+ * Impact: three columns rising left to right - outline, then tint, then solid -
+ * with a leaf breaking out of the newest one and the metric they measure labelled
+ * above them. The progression is the point: what has been saved so far, and that
+ * it climbs. Same drawing language as the other two, different shape of picture.
+ */
+function ImpactScene({ size, m, accent, soft, surface }: SceneProps) {
+  const barWidth = size * 0.14;
+  const gap = size * 0.05;
+  const first = (size - (barWidth * 3 + gap * 2)) / 2;
+  const cap = barWidth / 2;
+  const leaf = size * 0.12;
+  const heights = [size * 0.15, size * 0.24, size * 0.34];
+
+  const column = (index: number) => ({
+    position: "absolute" as const,
+    left: first + index * (barWidth + gap),
+    bottom: m.base,
+    width: barWidth,
+    height: heights[index],
+    borderTopLeftRadius: cap,
+    borderTopRightRadius: cap,
+  });
+
+  return (
+    <>
+      <View style={[column(0), { borderWidth: m.stroke, borderColor: accent, backgroundColor: surface }]} />
+      <View style={[column(1), { borderWidth: m.stroke, borderColor: accent, backgroundColor: soft }]} />
+      <View style={[column(2), { backgroundColor: accent }]} />
+
+      {/* Breaking out of the newest column, so the growth reads as the result. */}
+      <View
+        style={{
+          position: "absolute",
+          left: first + 2 * (barWidth + gap) + barWidth * 0.42,
+          bottom: m.base + heights[2] - size * 0.015,
+          width: leaf,
+          height: leaf,
+          borderTopLeftRadius: leaf,
+          borderBottomRightRadius: leaf,
+          backgroundColor: accent,
+          transform: [{ rotate: "-8deg" }],
+        }}
+      />
+
+      <Text
+        allowFontScaling={false}
+        style={{
+          position: "absolute",
+          left: first,
+          bottom: m.base + size * 0.375,
+          color: accent,
+          fontSize: size * 0.055,
+          fontWeight: "800",
+          letterSpacing: size * 0.002,
+        }}
+      >
+        CO<Text style={{ fontSize: size * 0.038, fontWeight: "800" }}>2</Text>
+      </Text>
+    </>
+  );
+}
+
+const SCENES: Record<SceneId, (props: SceneProps) => React.ReactElement> = {
+  scan: ScanScene,
+  pickup: PickupScene,
+  impact: ImpactScene,
+};
+
+/**
+ * The slide illustration: drawn from primitives rather than shipped as artwork,
+ * so it is crisp at any size, carries no background plate of its own, costs no
+ * network request, and re-tints itself for light and dark.
+ */
+function SlideArt({ scene, size, theme, isDark }: {
+  scene: SceneId;
+  size: number;
+  theme: OnboardingPalette;
+  isDark: boolean;
+}) {
+  const glyph = size * 0.26;
+  const stroke = Math.max(2, glyph / 12);
+  const groundHeight = Math.max(2, stroke * 0.5);
+  const groundY = size * 0.1;
+
+  const m: SceneMetrics = {
+    glyph,
+    stroke,
+    hair: Math.max(1.5, stroke * 0.62),
+    groundY,
+    groundHeight,
+    base: groundY + groundHeight,
+  };
+
+  const palette: ScenePalette = {
+    accent: theme.accent,
+    surface: theme.background,
+    soft: theme.soft,
+    mid: withAlpha(theme.accent, isDark ? 0.5 : 0.38),
+    faint: withAlpha(theme.accent, isDark ? 0.34 : 0.22),
+  };
+
+  const Scene = SCENES[scene];
+
+  return (
+    <View
+      style={{ width: size, height: size * STAGE_RATIO }}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <View
+        style={{
+          position: "absolute",
+          left: size * 0.05,
+          bottom: groundY,
+          width: size * 0.9,
+          height: groundHeight,
+          borderRadius: groundHeight / 2,
+          backgroundColor: palette.faint,
+        }}
+      />
+      <Scene size={size} m={m} {...palette} />
+    </View>
+  );
+}
+
+function Dot({ index, scrollX, width, color }: { index: number; scrollX: SharedValue<number>; width: number; color: string }) {
   const animatedStyle = useAnimatedStyle(() => {
     const input = [(index - 1) * width, index * width, (index + 1) * width];
     return {
@@ -89,7 +518,7 @@ function Dot({ index, scrollX, width }: { index: number; scrollX: SharedValue<nu
     };
   });
 
-  return <Animated.View style={[styles.dot, animatedStyle]} />;
+  return <Animated.View style={[styles.dot, { backgroundColor: color }, animatedStyle]} />;
 }
 
 function OnboardingSlide({
@@ -101,9 +530,10 @@ function OnboardingSlide({
   panelHeight,
   topInset,
   bottomPadding,
+  artSize,
+  theme,
+  isDark,
   reduceMotion,
-  failed,
-  onFailed,
 }: {
   item: Slide;
   index: number;
@@ -113,9 +543,10 @@ function OnboardingSlide({
   panelHeight: number;
   topInset: number;
   bottomPadding: number;
+  artSize: number;
+  theme: OnboardingPalette;
+  isDark: boolean;
   reduceMotion: boolean;
-  failed: boolean;
-  onFailed: (key: string) => void;
 }) {
   const input = [(index - 1) * width, index * width, (index + 1) * width];
 
@@ -154,38 +585,25 @@ function OnboardingSlide({
   return (
     <View style={[styles.slide, { width, height }]}>
       <View style={[styles.media, { paddingTop: topInset + SPACING }]}>
-        <View style={styles.mediaDisc} pointerEvents="none" />
         <Animated.View style={[styles.mediaInner, mediaStyle]}>
-          {failed ? (
-            // Designed failure state: the remote illustration is decorative, so the
-            // slide degrades to a quiet placeholder instead of an empty gap.
-            <View style={styles.mediaFallback}>
-              <Feather name="image" size={40} color={ON_PANEL_DIM} />
-            </View>
-          ) : (
-            <Image
-              source={{ uri: item.uri }}
-              style={styles.image}
-              contentFit="contain"
-              transition={260}
-              cachePolicy="memory-disk"
-              accessible={false}
-              onError={() => onFailed(item.key)}
-            />
-          )}
+          <SlideArt scene={item.scene} size={artSize} theme={theme} isDark={isDark} />
         </Animated.View>
       </View>
 
       <Animated.View style={[styles.copy, copyStyle, { height: panelHeight, paddingBottom: bottomPadding }]}>
         <Text
-          style={styles.title}
+          style={[styles.title, { color: theme.onPanel }]}
           numberOfLines={TITLE_LINES}
           maxFontSizeMultiplier={MAX_FONT_SCALE}
           accessibilityRole="header"
         >
           {item.title}
         </Text>
-        <Text style={styles.description} numberOfLines={DESC_LINES} maxFontSizeMultiplier={MAX_FONT_SCALE}>
+        <Text
+          style={[styles.description, { color: theme.onPanelMuted }]}
+          numberOfLines={DESC_LINES}
+          maxFontSizeMultiplier={MAX_FONT_SCALE}
+        >
           {item.description}
         </Text>
       </Animated.View>
@@ -194,7 +612,9 @@ function OnboardingSlide({
 }
 
 export default function OnboardingScreen() {
-  const { colors, isDark } = useTheme();
+  const { isDark } = useTheme();
+  // Light/dark still resolves from ThemeContext; only the token table is local.
+  const theme = isDark ? OnboardingColors.dark : OnboardingColors.light;
   const { t, language } = useLanguage();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -202,25 +622,24 @@ export default function OnboardingScreen() {
   const reduceMotion = useReducedMotion();
 
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   const slides = useMemo<Slide[]>(
     () => [
       {
         key: "1",
-        uri: Assets.ONBOARDING.SLIDE_1,
+        scene: Assets.ONBOARDING.SLIDE_1,
         title: t("onboarding.slide1.title"),
         description: t("onboarding.slide1.desc"),
       },
       {
         key: "2",
-        uri: Assets.ONBOARDING.SLIDE_2,
+        scene: Assets.ONBOARDING.SLIDE_2,
         title: t("onboarding.slide2.title"),
         description: t("onboarding.slide2.desc"),
       },
       {
         key: "3",
-        uri: Assets.ONBOARDING.SLIDE_3,
+        scene: Assets.ONBOARDING.SLIDE_3,
         title: t("onboarding.slide3.title"),
         description: t("onboarding.slide3.desc"),
       },
@@ -246,7 +665,7 @@ export default function OnboardingScreen() {
   const copyTopPadding = DOT_INSET + DOT_SIZE + COPY_GUTTER;
   const copyBottomPadding = COPY_GUTTER + CONTROL_HEIGHT + safeBottom;
   const panelHeight = Math.min(
-    height * 0.62,
+    height * 0.72,
     copyTopPadding +
     TITLE_LINE_HEIGHT * TITLE_LINES * cappedScale +
     12 +
@@ -254,13 +673,17 @@ export default function OnboardingScreen() {
     copyBottomPadding,
   );
 
-  // Warm the remaining illustrations so paging never lands on an empty frame.
-  useEffect(() => {
-    Image.prefetch(
-      slides.map((slide) => slide.uri),
-      "memory-disk",
-    ).catch(() => { });
-  }, [slides]);
+  // Art width is set by whichever axis runs out first — the stage is STAGE_RATIO
+  // as tall as it is wide — so it never crowds the panel on a short device nor
+  // floats undersized on a tall one. The 380 ceiling stops it filling a tablet.
+  const artSize = Math.max(
+    140,
+    Math.min(
+      380,
+      width - 72,
+      (height - panelHeight - insets.top - DOT_INSET * 2) / STAGE_RATIO,
+    ),
+  );
 
   const scrollHandler = useAnimatedScrollHandler((event) => {
     scrollX.value = event.contentOffset.x;
@@ -293,10 +716,6 @@ export default function OnboardingScreen() {
     completeOnboarding();
   }, [completeOnboarding]);
 
-  const markFailed = useCallback((key: string) => {
-    setFailedImages((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
-  }, []);
-
   const onViewRef = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
     const next = viewableItems[0]?.index;
     if (next == null || next === lastIndexRef.current) return;
@@ -328,13 +747,13 @@ export default function OnboardingScreen() {
   const ctaStyle = useAnimatedStyle(() => ({ transform: [{ scale: pressScale.value }] }));
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
       <StatusBar style={isDark ? "light" : "dark"} />
 
       {/* The panel is a fixed layer and the slides scroll transparently over it, so
           the surface never re-draws or seams during a page change. */}
       <View
-        style={[styles.panel, { height: panelHeight, backgroundColor: colors.onboardingAction }]}
+        style={[styles.panel, { height: panelHeight, backgroundColor: theme.panel }]}
         pointerEvents="none"
       />
 
@@ -361,9 +780,10 @@ export default function OnboardingScreen() {
             panelHeight={panelHeight}
             topInset={insets.top}
             bottomPadding={copyBottomPadding}
+            artSize={artSize}
+            theme={theme}
+            isDark={isDark}
             reduceMotion={reduceMotion}
-            failed={!!failedImages[item.key]}
-            onFailed={markFailed}
           />
         )}
         onViewableItemsChanged={onViewRef.current}
@@ -378,12 +798,16 @@ export default function OnboardingScreen() {
         accessibilityLabel={`${currentIndex + 1} / ${slides.length}`}
       >
         {slides.map((slide, index) => (
-          <Dot key={slide.key} index={index} scrollX={scrollX} width={width} />
+          <Dot key={slide.key} index={index} scrollX={scrollX} width={width} color={theme.onPanel} />
         ))}
       </View>
 
       <View style={[styles.bottomControls, { paddingBottom: safeBottom }]}>
-        <Animated.View style={skipStyle} pointerEvents={isLast ? "none" : "auto"}>
+        <Animated.View
+          style={skipStyle}
+          pointerEvents={isLast ? "none" : "auto"}
+          importantForAccessibility={isLast ? "no-hide-descendants" : "auto"}
+        >
           <Pressable
             onPress={handleSkip}
             disabled={isLast}
@@ -393,7 +817,7 @@ export default function OnboardingScreen() {
             accessibilityElementsHidden={isLast}
             style={({ pressed }) => [styles.skipButton, pressed && styles.skipPressed]}
           >
-            <Text style={styles.skipText} maxFontSizeMultiplier={MAX_FONT_SCALE}>
+            <Text style={[styles.skipText, { color: theme.onPanelMuted }]} maxFontSizeMultiplier={MAX_FONT_SCALE}>
               {t("actions.skip")}
             </Text>
           </Pressable>
@@ -410,16 +834,16 @@ export default function OnboardingScreen() {
             }}
             accessibilityRole="button"
             accessibilityLabel={isLast ? t("actions.start") : t("actions.next")}
-            style={styles.nextButton}
+            style={[styles.nextButton, { backgroundColor: theme.cta }]}
           >
             <Text
-              style={[styles.nextButtonText, { color: colors.onboardingAction }]}
+              style={[styles.nextButtonText, { color: theme.onCta }]}
               numberOfLines={1}
               maxFontSizeMultiplier={MAX_FONT_SCALE}
             >
               {isLast ? t("actions.start") : t("actions.next")}
             </Text>
-            <Feather name={isLast ? "check" : "arrow-right"} size={20} color={colors.onboardingAction} />
+            <Feather name={isLast ? "check" : "arrow-right"} size={20} color={theme.onCta} />
           </Pressable>
         </Animated.View>
       </View>
@@ -444,37 +868,25 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    // Keeps the decorative disc from bleeding onto the panel on short/landscape windows.
+    // Keeps the art from bleeding onto the panel on short or landscape windows.
     overflow: "hidden",
     paddingHorizontal: 32,
     paddingBottom: DOT_INSET,
   },
-  mediaDisc: {
-    position: "absolute",
-    alignSelf: "center",
-    top: "18%",
-    width: "82%",
-    aspectRatio: 1,
-    borderRadius: 999,
-    backgroundColor: MEDIA_DISC,
-  },
   mediaInner: { flex: 1, width: "100%", alignItems: "center", justifyContent: "center" },
-  image: { flex: 1, width: "100%" },
-  mediaFallback: { flex: 1, width: "100%", alignItems: "center", justifyContent: "center" },
+  sceneCorner: { position: "absolute", backgroundColor: "transparent" },
   copy: {
     paddingHorizontal: COPY_GUTTER,
     paddingTop: DOT_INSET + DOT_SIZE + COPY_GUTTER,
     gap: 12,
   },
   title: {
-    color: ON_PANEL,
     fontSize: 28,
     lineHeight: TITLE_LINE_HEIGHT,
     fontWeight: "700",
     letterSpacing: -0.4,
   },
   description: {
-    color: ON_PANEL_MUTED,
     fontSize: 16,
     lineHeight: DESC_LINE_HEIGHT,
   },
@@ -490,7 +902,6 @@ const styles = StyleSheet.create({
   dot: {
     height: DOT_SIZE,
     borderRadius: DOT_SIZE / 2,
-    backgroundColor: ON_PANEL,
   },
   bottomControls: {
     position: "absolute",
@@ -509,7 +920,6 @@ const styles = StyleSheet.create({
   },
   skipPressed: { opacity: 0.6 },
   skipText: {
-    color: ON_PANEL_MUTED,
     fontSize: 16,
     fontWeight: "600",
   },
@@ -518,13 +928,12 @@ const styles = StyleSheet.create({
     height: CONTROL_HEIGHT,
     borderRadius: CONTROL_HEIGHT / 2,
     borderCurve: "continuous",
-    backgroundColor: ON_PANEL,
     flexDirection: "row",
     justifyContent: "center",
     alignItems: "center",
     gap: SPACING,
     paddingHorizontal: 22,
-    boxShadow: "0px 6px 16px rgba(0, 0, 0, 0.18)",
+    boxShadow: "0px 6px 16px rgba(20, 38, 27, 0.28)",
   },
   nextButtonText: {
     fontSize: 16,
