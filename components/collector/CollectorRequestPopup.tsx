@@ -74,7 +74,7 @@ export default function CollectorRequestPopup({
         <View style={{ flex: 1, marginLeft: 16 }}>
           <Text style={[styles.requestAddress, { color: colors.text }]} numberOfLines={1}>{activeJob.address || "Unknown Location"}</Text>
           <Text style={[styles.requestDistance, { color: colors.textSecondary }]}>
-            {routeInfo ? `${(routeInfo.distance).toFixed(2)} km â€¢ ${(routeInfo.duration).toFixed(0)} min` : `${activeJob.distanceLabel}`}
+            {routeInfo ? `${(routeInfo.distance).toFixed(2)} km • ${(routeInfo.duration).toFixed(0)} min` : `${activeJob.distanceLabel}`}
           </Text>
         </View>
         <View style={[styles.queueBadge, { backgroundColor: isDark ? 'rgba(16,185,129,0.2)' : '#F0FDF4' }]}>

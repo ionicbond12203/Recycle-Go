@@ -168,25 +168,12 @@ export default function CollectorHomeScreen() {
 
   const [routeMetrics, setRouteMetrics] = useState<RouteMetrics | null>(null);
   const handleRouteMetricsReady = React.useCallback((newMetrics: RouteMetrics) => {
-    setRouteMetrics(prev => {
-      if (!prev) return newMetrics;
-      if (newMetrics.mode === 'green') {
-        // Green mode: update route metrics from per-leg green routing analysis
-        return {
-          ...prev,
-          distance: newMetrics.distance,
-          duration: newMetrics.duration,
-          elevationGain: newMetrics.elevationGain,
-          energyScore: newMetrics.energyScore,
-          standardEnergy: newMetrics.standardEnergy,
-        };
-      }
-      // Standard mode: only update path-sampled elevation for display consistency
-      return {
-        ...prev,
-        elevationGain: newMetrics.elevationGain,
-      };
-    });
+    // Drawn-route metrics only fill in when no solver result exists (single-job accept).
+    // After route optimisation, keep the solver's metrics for both modes so distance,
+    // duration, elevation gain and energy saved are all measured the same way
+    // (matching the [ALGO-BENCHMARK] logs). The drawn routes sample elevation at
+    // different resolutions per mode, so their values are not comparable.
+    setRouteMetrics(prev => prev ?? newMetrics);
   }, []);
   const [showInnovationModal, setShowInnovationModal] = useState(false);
   const handleBillableRouteError = React.useCallback((error: unknown) => {
@@ -848,6 +835,9 @@ export default function CollectorHomeScreen() {
     routeScope: 'active' | 'queue' = isMultiStop ? 'queue' : 'active'
   ) => {
     if (!job || !collectorId) return;
+    // A single-job route has no solver result; drop any metrics left from an earlier
+    // optimised route so the drawn route's metrics can fill the panel.
+    if (!isMultiStop) setRouteMetrics(null);
 
     try {
       // 1. Update contributor status to 'assigned' to hide from other collectors

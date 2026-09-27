@@ -13,7 +13,8 @@ import 'dotenv/config';
  *   node seed_test_contributors.mjs scenario_d     (15 points - Bukit Antarabangsa hills)
  *   node seed_test_contributors.mjs cleanup        (remove all test data)
  * 
- * All test contributors use IDs prefixed with "test_algo_" for easy cleanup.
+ * All test contributors use UUIDs prefixed with "00000000-0000-4000-8000-" so cleanup
+ * removes only test rows (plus legacy "test_algo_" rows from older versions).
  */
 
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
@@ -23,7 +24,11 @@ if (!SUPABASE_URL || !SUPABASE_KEY) {
     throw new Error('Missing Supabase config. Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY in .env.');
 }
 
-const TEST_PREFIX = 'test_algo_';
+// IDs must be valid UUIDs: the collector search looks them up in profiles.id (uuid).
+// All test IDs share this prefix so cleanup can target them without touching real data.
+const TEST_PREFIX = '00000000-0000-4000-8000-';
+const LEGACY_TEST_PREFIX = 'test_algo_';
+const testId = (suffix) => `${TEST_PREFIX}${suffix.padStart(12, '0')}`;
 
 // ============================================================
 // Ayer Keroh, Malacca Test Points
@@ -33,11 +38,11 @@ const TEST_PREFIX = 'test_algo_';
 
 // Scenario A: 5 points within ~5km radius (Low Density)
 const SCENARIO_A = [
-    { id: `${TEST_PREFIX}a1`, latitude: 2.2680, longitude: 102.2880, name: 'Test Point A1 - Taman Merdeka' },
-    { id: `${TEST_PREFIX}a2`, latitude: 2.2590, longitude: 102.2970, name: 'Test Point A2 - Ayer Keroh Heights' },
-    { id: `${TEST_PREFIX}a3`, latitude: 2.2720, longitude: 102.2950, name: 'Test Point A3 - Taman Tasik' },
-    { id: `${TEST_PREFIX}a4`, latitude: 2.2550, longitude: 102.2850, name: 'Test Point A4 - Zoo Melaka Area' },
-    { id: `${TEST_PREFIX}a5`, latitude: 2.2650, longitude: 102.3010, name: 'Test Point A5 - MITC Area' },
+    { id: testId('a1'), latitude: 2.2680, longitude: 102.2880, name: 'Test Point A1 - Taman Merdeka' },
+    { id: testId('a2'), latitude: 2.2590, longitude: 102.2970, name: 'Test Point A2 - Ayer Keroh Heights' },
+    { id: testId('a3'), latitude: 2.2720, longitude: 102.2950, name: 'Test Point A3 - Taman Tasik' },
+    { id: testId('a4'), latitude: 2.2550, longitude: 102.2850, name: 'Test Point A4 - Zoo Melaka Area' },
+    { id: testId('a5'), latitude: 2.2650, longitude: 102.3010, name: 'Test Point A5 - MITC Area' },
 ];
 
 // Scenario B: 15 points within ~10km radius (High Density)
@@ -45,41 +50,41 @@ const SCENARIO_B = [
     // Include all 5 from Scenario A
     ...SCENARIO_A,
     // 10 additional points spread further out
-    { id: `${TEST_PREFIX}b6`,  latitude: 2.2480, longitude: 102.2780, name: 'Test Point B6 - Durian Tunggal' },
-    { id: `${TEST_PREFIX}b7`,  latitude: 2.2800, longitude: 102.2900, name: 'Test Point B7 - Lebuh AMJ' },
-    { id: `${TEST_PREFIX}b8`,  latitude: 2.2530, longitude: 102.3050, name: 'Test Point B8 - Taman Muzium' },
-    { id: `${TEST_PREFIX}b9`,  latitude: 2.2750, longitude: 102.2800, name: 'Test Point B9 - Taman Ayer Keroh' },
-    { id: `${TEST_PREFIX}b10`, latitude: 2.2400, longitude: 102.2900, name: 'Test Point B10 - Peringgit' },
-    { id: `${TEST_PREFIX}b11`, latitude: 2.2850, longitude: 102.3000, name: 'Test Point B11 - Bukit Katil' },
-    { id: `${TEST_PREFIX}b12`, latitude: 2.2600, longitude: 102.2700, name: 'Test Point B12 - Taman Sri Duyong' },
-    { id: `${TEST_PREFIX}b13`, latitude: 2.2700, longitude: 102.3100, name: 'Test Point B13 - Taman Seri Rambai' },
-    { id: `${TEST_PREFIX}b14`, latitude: 2.2450, longitude: 102.3000, name: 'Test Point B14 - Batu Berendam' },
-    { id: `${TEST_PREFIX}b15`, latitude: 2.2900, longitude: 102.2850, name: 'Test Point B15 - Krubong' },
+    { id: testId('b6'),  latitude: 2.2480, longitude: 102.2780, name: 'Test Point B6 - Durian Tunggal' },
+    { id: testId('b7'),  latitude: 2.2800, longitude: 102.2900, name: 'Test Point B7 - Lebuh AMJ' },
+    { id: testId('b8'),  latitude: 2.2530, longitude: 102.3050, name: 'Test Point B8 - Taman Muzium' },
+    { id: testId('b9'),  latitude: 2.2750, longitude: 102.2800, name: 'Test Point B9 - Taman Ayer Keroh' },
+    { id: testId('b10'), latitude: 2.2400, longitude: 102.2900, name: 'Test Point B10 - Peringgit' },
+    { id: testId('b11'), latitude: 2.2850, longitude: 102.3000, name: 'Test Point B11 - Bukit Katil' },
+    { id: testId('b12'), latitude: 2.2600, longitude: 102.2700, name: 'Test Point B12 - Taman Sri Duyong' },
+    { id: testId('b13'), latitude: 2.2700, longitude: 102.3100, name: 'Test Point B13 - Taman Seri Rambai' },
+    { id: testId('b14'), latitude: 2.2450, longitude: 102.3000, name: 'Test Point B14 - Batu Berendam' },
+    { id: testId('b15'), latitude: 2.2900, longitude: 102.2850, name: 'Test Point B15 - Krubong' },
 ];
 
 // Scenario C: 5 points spread across different hills/valleys (Multi-Hill Region)
 // Center: 3.186191°N, 101.770358°E (Giant Bukit Antarabangsa)
 const SCENARIO_C = [
-    { id: `${TEST_PREFIX}c1`, latitude: 3.1810, longitude: 101.7650, name: 'Test Point C1 - Bukit Antarabangsa Hill' },
-    { id: `${TEST_PREFIX}c2`, latitude: 3.1610, longitude: 101.7560, name: 'Test Point C2 - Ukay Heights Hill' },
-    { id: `${TEST_PREFIX}c3`, latitude: 3.1950, longitude: 101.7450, name: 'Test Point C3 - Wangsa Maju Valley (Flat)' },
-    { id: `${TEST_PREFIX}c4`, latitude: 3.2100, longitude: 101.7550, name: 'Test Point C4 - Melawati Hill' },
-    { id: `${TEST_PREFIX}c5`, latitude: 3.2050, longitude: 101.7580, name: 'Test Point C5 - Zooview Slope' },
+    { id: testId('c1'), latitude: 3.1810, longitude: 101.7650, name: 'Test Point C1 - Bukit Antarabangsa Hill' },
+    { id: testId('c2'), latitude: 3.1610, longitude: 101.7560, name: 'Test Point C2 - Ukay Heights Hill' },
+    { id: testId('c3'), latitude: 3.1950, longitude: 101.7450, name: 'Test Point C3 - Wangsa Maju Valley (Flat)' },
+    { id: testId('c4'), latitude: 3.2100, longitude: 101.7550, name: 'Test Point C4 - Melawati Hill' },
+    { id: testId('c5'), latitude: 3.2050, longitude: 101.7580, name: 'Test Point C5 - Zooview Slope' },
 ];
 
 // Scenario D: 15 points spread across different hills/valleys (High Density Hill Region)
 const SCENARIO_D = [
     ...SCENARIO_C,
-    { id: `${TEST_PREFIX}d6`,  latitude: 3.1750, longitude: 101.7720, name: 'Test Point D6 - Ampang Heights Hill' },
-    { id: `${TEST_PREFIX}d7`,  latitude: 3.1650, longitude: 101.7800, name: 'Test Point D7 - Lembah Jaya Valley' },
-    { id: `${TEST_PREFIX}d8`,  latitude: 3.1850, longitude: 101.7900, name: 'Test Point D8 - Hulu Langat Pass' },
-    { id: `${TEST_PREFIX}d9`,  latitude: 3.1900, longitude: 101.7580, name: 'Test Point D9 - Beverly Heights Slope' },
-    { id: `${TEST_PREFIX}d10`, latitude: 3.1700, longitude: 101.7480, name: 'Test Point D10 - Ampang Jaya Flat' },
-    { id: `${TEST_PREFIX}d11`, latitude: 3.2000, longitude: 101.7700, name: 'Test Point D11 - Kemensah Heights Hill' },
-    { id: `${TEST_PREFIX}d12`, latitude: 3.1550, longitude: 101.7650, name: 'Test Point D12 - Ampang Point Area' },
-    { id: `${TEST_PREFIX}d13`, latitude: 3.2150, longitude: 101.7620, name: 'Test Point D13 - Melawati Valley' },
-    { id: `${TEST_PREFIX}d14`, latitude: 3.1800, longitude: 101.7500, name: 'Test Point D14 - Dataran Ukay' },
-    { id: `${TEST_PREFIX}d15`, latitude: 3.2020, longitude: 101.7820, name: 'Test Point D15 - Hulu Kelang Hill' },
+    { id: testId('d6'),  latitude: 3.1750, longitude: 101.7720, name: 'Test Point D6 - Ampang Heights Hill' },
+    { id: testId('d7'),  latitude: 3.1650, longitude: 101.7800, name: 'Test Point D7 - Lembah Jaya Valley' },
+    { id: testId('d8'),  latitude: 3.1850, longitude: 101.7900, name: 'Test Point D8 - Hulu Langat Pass' },
+    { id: testId('d9'),  latitude: 3.1900, longitude: 101.7580, name: 'Test Point D9 - Beverly Heights Slope' },
+    { id: testId('d10'), latitude: 3.1700, longitude: 101.7480, name: 'Test Point D10 - Ampang Jaya Flat' },
+    { id: testId('d11'), latitude: 3.2000, longitude: 101.7700, name: 'Test Point D11 - Kemensah Heights Hill' },
+    { id: testId('d12'), latitude: 3.1550, longitude: 101.7650, name: 'Test Point D12 - Ampang Point Area' },
+    { id: testId('d13'), latitude: 3.2150, longitude: 101.7620, name: 'Test Point D13 - Melawati Valley' },
+    { id: testId('d14'), latitude: 3.1800, longitude: 101.7500, name: 'Test Point D14 - Dataran Ukay' },
+    { id: testId('d15'), latitude: 3.2020, longitude: 101.7820, name: 'Test Point D15 - Hulu Kelang Hill' },
 ];
 
 // ============================================================
@@ -150,7 +155,7 @@ async function seedContributors(points) {
 
     console.log('\n--- Test Points Summary ---');
     for (const p of points) {
-        console.log(`  ${p.id.padEnd(20)} | ${p.latitude.toFixed(4)}, ${p.longitude.toFixed(4)} | ${p.name}`);
+        console.log(`  ${p.id.padEnd(36)} | ${p.latitude.toFixed(4)}, ${p.longitude.toFixed(4)} | ${p.name}`);
     }
     console.log('');
 }
@@ -159,8 +164,8 @@ async function seedContributors(points) {
 // Cleanup
 // ============================================================
 async function cleanup() {
-    console.log('\n⚠️  WARNING: This will DELETE ALL rows in contributors & scanned_items tables!');
-    console.log('    (Not just test data — everything will be wiped.)\n');
+    console.log('\nThis will delete ONLY seeded test contributors and their scanned_items');
+    console.log(`(IDs starting with "${TEST_PREFIX}" or the legacy "${LEGACY_TEST_PREFIX}"). Real data is kept.\n`);
 
     // Wait for user to confirm via stdin
     const confirmed = await new Promise((resolve) => {
@@ -177,17 +182,18 @@ async function cleanup() {
         return;
     }
 
-    console.log('\nCleaning up ALL data...\n');
+    console.log('\nCleaning up test data...\n');
 
-    // Delete ALL scanned_items (remove filter so all rows are deleted)
-    await supabaseRequest('DELETE', 'scanned_items', null, '?id=gte.0');
-    console.log('[OK] Deleted ALL scanned_items');
+    const testFilter = (column) =>
+        `?or=(${column}.like.${TEST_PREFIX}*,${column}.like.${LEGACY_TEST_PREFIX}*)`;
 
-    // Delete ALL contributors
-    await supabaseRequest('DELETE', 'contributors', null, '?id=gte.0');
-    console.log('[OK] Deleted ALL contributors');
+    await supabaseRequest('DELETE', 'scanned_items', null, testFilter('contributor_id'));
+    console.log('[OK] Deleted test scanned_items');
 
-    console.log('\n✅ Cleanup complete! Both tables are now empty.\n');
+    await supabaseRequest('DELETE', 'contributors', null, testFilter('id'));
+    console.log('[OK] Deleted test contributors');
+
+    console.log('\n✅ Cleanup complete! Only test data was removed.\n');
 }
 
 // ============================================================
