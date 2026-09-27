@@ -6,6 +6,14 @@ import type { Job } from '../../types';
 import type { AlgorithmMode } from '../../types/collector';
 import { collectorHomeStyles as styles } from './collectorHomeStyles';
 
+/** 1 -> "1st", 2 -> "2nd", 3 -> "3rd", 11 -> "11th", 22 -> "22nd". */
+function toOrdinal(n: number): string {
+  const lastTwo = n % 100;
+  if (lastTwo >= 11 && lastTwo <= 13) return `${n}th`;
+  const suffix = ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th';
+  return `${n}${suffix}`;
+}
+
 interface CollectorRequestPopupProps {
   colors: ThemeColors;
   isDark: boolean;
@@ -78,7 +86,7 @@ export default function CollectorRequestPopup({
           </Text>
         </View>
         <View style={[styles.queueBadge, { backgroundColor: isDark ? 'rgba(16,185,129,0.2)' : '#F0FDF4' }]}>
-          <Text style={[styles.queueText, { color: colors.primary }]}>{routeStopCount}th Stop</Text>
+          <Text style={[styles.queueText, { color: colors.primary }]}>{toOrdinal(routeStopCount)} Stop</Text>
         </View>
       </View>
 

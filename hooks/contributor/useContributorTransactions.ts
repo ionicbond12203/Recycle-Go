@@ -53,7 +53,7 @@ export function useContributorTransactions({
       if (active && data) {
         setGlobalStats({
           points: data.points || 0,
-          savedCO2: `${data.total_co2_saved || 0}kg`,
+          savedCO2: `${Number((Number(data.total_co2_saved) || 0).toFixed(2))}kg`,
           recycled: (data.recycled_items || 0).toString(),
         });
       }

@@ -38,7 +38,7 @@ export const translations = {
             noPickupsYet: "No pickups yet",
             noPickupsDesc: "Your completed collections will appear here after a collector verifies the weight.",
             defaultDailyTip: "Rinsing plastic containers before recycling prevents contamination and helps save energy in the processing cycle.",
-            ecoExplanation: "Bypasses high-speed aerodynamic drag and stop-and-go highway queues. Constant local speed minimizes total carbon emissions."
+            ecoExplanation: "Prioritises a stop order with less combined distance, uphill climbing and travel time. The energy score is a relative estimate, not measured fuel or emissions."
         },
         profile: {
             title: "My Profile",
@@ -419,7 +419,7 @@ export const translations = {
             noPickupsYet: "暂无回收记录",
             noPickupsDesc: "回收员验证重量后，已完成的回收记录会显示在这里。",
             defaultDailyTip: "回收前清洗塑料容器可以避免污染，并帮助处理过程节省能源。",
-            ecoExplanation: "避开高速公路的高速行驶风阻与启停怠速，保持中低速匀速行驶以实现综合节能减排。"
+            ecoExplanation: "优先选择距离、上坡和行驶时间综合较低的收集顺序。能耗为相对评分，并非实测油耗或排放。"
         },
         collector: {
             startNav: "开始导航",
@@ -800,7 +800,7 @@ export const translations = {
             noPickupsYet: "Tiada kutipan lagi",
             noPickupsDesc: "Kutipan yang selesai akan muncul di sini selepas pengutip mengesahkan berat.",
             defaultDailyTip: "Membilas bekas plastik sebelum dikitar semula mengelakkan pencemaran dan membantu menjimatkan tenaga semasa pemprosesan。",
-            ecoExplanation: "Mengelakkan rintangan angin laju dan kesesakan lebuh raya. Pelayaran kelajuan konsisten mengurangkan jumlah pelepasan karbon."
+            ecoExplanation: "Mengutamakan susunan hentian dengan jarak, pendakian dan masa perjalanan yang lebih rendah. Skor tenaga ialah anggaran relatif, bukan ukuran sebenar bahan api atau pelepasan."
         },
         collector: {
             startNav: "Mulakan Navigasi",

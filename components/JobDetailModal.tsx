@@ -79,7 +79,7 @@ export default function JobDetailModal({ visible, job, onClose, onProcess, onRej
                         <Text style={[styles.badgeText, { color: colors.warning }]}>{item.points} pts</Text>
                     </View>
                     <View style={[styles.badge, { backgroundColor: colors.badgeBackground }]}>
-                        <Text style={[styles.badgeText, { color: colors.primary }]}>🌱 {item.co2_saved}kg</Text>
+                        <Text style={[styles.badgeText, { color: colors.primary }]}>🌱 {Number((Number(item.co2_saved) || 0).toFixed(2))}kg</Text>
                     </View>
                 </View>
             </View>
