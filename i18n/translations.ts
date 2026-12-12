@@ -148,7 +148,7 @@ export const translations = {
         tracking: {
             confirmPickup: "Confirm Pickup",
             shareInstruction: "Share your location to request a collector.",
-            arrived: "Collector has arrived!",
+            nearby: "Collector is nearby",
             onTheWay: "Collector is on the way",
             lessThanMinute: "Less than a minute",
             mins: "mins",
@@ -707,7 +707,7 @@ export const translations = {
         tracking: {
             confirmPickup: "确认取件",
             shareInstruction: "分享您的位置以呼叫回收员。",
-            arrived: "回收员已到达！",
+            nearby: "回收员就在附近",
             onTheWay: "回收员在路上了",
             lessThanMinute: "少于一分钟",
             mins: "分钟",
@@ -1123,7 +1123,7 @@ export const translations = {
         tracking: {
             confirmPickup: "Sahkan Pengambilan",
             shareInstruction: "Kongsi lokasi anda untuk meminta pengutip.",
-            arrived: "Pengutip telah tiba!",
+            nearby: "Pengutip berada berdekatan",
             onTheWay: "Pengutip dalam perjalanan",
             lessThanMinute: "Kurang dari seminit",
             mins: "minit",

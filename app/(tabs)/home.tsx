@@ -263,7 +263,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   });
   const { updateSupabaseLocation } = useCollectorLocation({ collectorId, appState });
   const onTrip = appState === 'navigating' || appState === 'driving' || appState === 'arrived';
-  const { resolveAddressForJob, ready, failed, retryRestore, saveBeforeHandoff } = useCollectorJobs({
+  const { resolveAddressForJob, ready, failed, outsideRadius, retryRestore, saveBeforeHandoff } = useCollectorJobs({
     collectorId,
     setActiveJob,
     setAvailableJobs,
@@ -509,20 +509,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
 
   // --- Handlers ---
 
-  /**
-   * Scans for nearby pending jobs using Supabase Geospatial queries (mocked via distance check).
-   * 
-   * Process:
-   * 1. Check current GPS location.
-   * 2. Query `contributors` table for users within 50km.
-   * 3. Sort by distance.
-   * 4. Select closest job as `activeJob`.
-   * 5. Transition state to 'request_received'.
-   * 
-   * Edge Cases:
-   * - No GPS permission: Logs error.
-   * - No jobs found: Alerts user.
-   */
+  // Search from a fresh Collector fix and keep selection separate from assignment.
   const handleSearchNow = async () => {
     if (!ready || appState !== 'idle' || routeCalculationInFlightRef.current) return;
     routeCalculationInFlightRef.current = true;
@@ -545,6 +532,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       }
 
       const location = await withPickupTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }));
+      if (Date.now() - location.timestamp > 15_000) throw new Error('Waiting for a fresh location');
       freshRegion = {
         latitude: location.coords.latitude,
         longitude: location.coords.longitude,
@@ -1236,7 +1224,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
             }}
           >
             <Text style={styles.searchButtonText}>
-              {assignmentUncertain ? 'Retry checking assignment' : failed ? 'Retry restoring pickups' : 'Checking pickups…'}
+              {assignmentUncertain ? 'Retry checking assignment' : outsideRadius ? 'Pickup beyond 10 km · Retry' : failed ? 'Retry restoring pickups' : 'Checking pickups…'}
             </Text>
           </TouchableOpacity>
         </View>

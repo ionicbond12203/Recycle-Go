@@ -2,11 +2,13 @@ import { getHaversineDistance } from '../geo/distance.ts';
 import type { Job } from '../../types';
 import type { Coordinate } from '../../types/collector';
 
+export const PICKUP_RADIUS_METERS = 10_000;
+
 export interface ContributorRow {
   id: string;
   latitude: number;
   longitude: number;
-  status: string;
+  status: string | null;
   collector_id: string | null;
 }
 
@@ -28,7 +30,21 @@ interface BuildNearbyJobsOptions {
   contributors: ContributorRow[];
   profiles: ProfileRow[];
   materials: ScannedMaterialRow[];
-  maxDistanceMeters: number;
+  maxDistanceMeters?: number;
+}
+
+export function nearbyRequests(contributors: ContributorRow[], collectorId: string | null, origin: Coordinate) {
+  return contributors
+    .filter(row => row.id !== collectorId && (
+      (row.status === 'active' && row.collector_id === null) ||
+      (row.status === 'assigned' && !!collectorId && row.collector_id === collectorId)
+    ))
+    .map(contributor => ({
+      contributor,
+      distance: getHaversineDistance(origin.latitude, origin.longitude, contributor.latitude, contributor.longitude),
+    }))
+    .filter(({ distance }) => distance <= PICKUP_RADIUS_METERS)
+    .sort((left, right) => left.distance - right.distance);
 }
 
 export function buildNearbyJobs({
@@ -37,7 +53,7 @@ export function buildNearbyJobs({
   contributors,
   profiles,
   materials,
-  maxDistanceMeters,
+  maxDistanceMeters = PICKUP_RADIUS_METERS,
 }: BuildNearbyJobsOptions): Job[] {
   const profilesById = new Map(profiles.map((profile) => [profile.id, profile]));
   const materialsByContributor = new Map<string, Set<string>>();
@@ -49,21 +65,7 @@ export function buildNearbyJobs({
     materialsByContributor.set(item.contributor_id, contributorMaterials);
   }
 
-  return contributors
-    .filter((contributor) =>
-      contributor.id !== collectorId
-      && (contributor.status === 'active'
-        || (contributor.status === 'assigned' && contributor.collector_id === collectorId))
-    )
-    .map((contributor) => ({
-      contributor,
-      distance: getHaversineDistance(
-        origin.latitude,
-        origin.longitude,
-        contributor.latitude,
-        contributor.longitude,
-      ),
-    }))
+  return nearbyRequests(contributors, collectorId, origin)
     .filter(({ distance }) => distance <= maxDistanceMeters)
     .map(({ contributor, distance }): Job => {
       const profile = profilesById.get(contributor.id);
@@ -80,6 +82,5 @@ export function buildNearbyJobs({
         contributorName: profile?.full_name ?? 'Contributor',
         contributorAvatar: profile?.avatar_url ?? '',
       };
-    })
-    .sort((left, right) => left.rawDistance - right.rawDistance);
+    });
 }

@@ -188,7 +188,7 @@ export default function TrackingView({
                         {routeInfo ? (routeInfo.duration < 1 ? t('tracking.lessThanMinute') : `${Math.ceil(routeInfo.duration)} ${t('tracking.mins')}`) : "..."}
                     </Text>
                     <Text style={[styles.etaStatus, { color: colors.textSecondary }]}>
-                        {routeInfo && routeInfo.duration < 1 ? t('tracking.arrived') : t('tracking.onTheWay')}
+                        {routeInfo && routeInfo.duration < 1 ? t('tracking.nearby') : t('tracking.onTheWay')}
                     </Text>
                 </View>
                 <View style={[styles.truckIconLarge, { backgroundColor: colors.trackingBlueLight, shadowColor: colors.trackingBlue }]}>

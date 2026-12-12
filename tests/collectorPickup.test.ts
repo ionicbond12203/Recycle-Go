@@ -1,4 +1,4 @@
-import { arrivalSignal, drivingProgress, stepBearing, validStep } from '../domain/collector/driving.ts';
+import { arrivalSignal, drivingProgress, evaluatePickupArrival, stepBearing, validStep } from '../domain/collector/driving.ts';
 import { getIconForManeuver, stripHtml } from '../hooks/collector/collectorNavigationHelpers.ts';
 import assert from 'node:assert/strict';
 import { checkQueueOwnership, orderedStops, remainingTrip, isRoutingTestStop, parsePickupWeight, pickupAddress, pickupName, readPickupRoute, restoreOrder, resumeDriving, routeSelection, stopProgress } from '../domain/collector/pickupRoute.ts';
@@ -22,9 +22,9 @@ assert.equal(arrivalSignal(40, 5, 15_000, 3), 'arrived');
 assert.equal(arrivalSignal(40.1, 5, 100, 0), 'near');
 assert.equal(arrivalSignal(2, 5, 15_001, 0), 'uncertain');
 assert.equal(arrivalSignal(2, 5, -2001, 0), 'uncertain');
-assert.equal(arrivalSignal(2, 5, 100, NaN), 'near');
+assert.equal(arrivalSignal(2, 5, 100, NaN), 'moving');
 assert.equal(arrivalSignal(NaN, 5, 100, 0), 'uncertain');
-assert.equal(arrivalSignal(15, 6, 100, 10), 'near');
+assert.equal(arrivalSignal(15, 6, 100, 10), 'moving');
 assert.equal(arrivalSignal(35, 20, 100, null), 'near');
 assert.equal(arrivalSignal(140, 5, 100, 0), 'near');
 assert.equal(arrivalSignal(160, 5, 100, 0), 'far');
@@ -32,6 +32,30 @@ assert.equal(arrivalSignal(1, 3, 60000, 0), 'uncertain');
 for (const accuracy of [null, 0, -1, 100, NaN]) {
   assert.equal(arrivalSignal(1, accuracy, 50, 0), 'uncertain');
 }
+
+// Android can keep reporting 4.49 m/s at a standstill, even 8 m from the pickup.
+const pickup = { latitude: 0, longitude: 0 };
+function driverFix(timestamp: number, meters = 8, accuracy = 5, speed = 4.49) {
+  return { timestamp, coords: { latitude: meters / 111_195, longitude: 0, accuracy, speed } };
+}
+const initial = evaluatePickupArrival(pickup, driverFix(0), null, 0);
+assert.equal(initial.status, 'moving');
+assert.equal(evaluatePickupArrival(pickup, initial.fix, initial, 6000).status, 'moving');
+assert.equal(evaluatePickupArrival(pickup, driverFix(6000), initial, 6000).status, 'moving');
+const secondFix = evaluatePickupArrival(pickup, driverFix(2000, 9), initial, 2000);
+const thirdFix = evaluatePickupArrival(pickup, driverFix(4000), secondFix, 4000);
+assert.equal(thirdFix.status, 'moving');
+const stopped = evaluatePickupArrival(pickup, driverFix(6000), thirdFix, 6000);
+assert.equal(stopped.status, 'arrived');
+assert.equal(evaluatePickupArrival(pickup, stopped.fix, stopped, 6500).status, 'arrived');
+assert.equal(evaluatePickupArrival(pickup, stopped.fix, stopped, 21001).status, 'uncertain');
+assert.equal(evaluatePickupArrival(pickup, driverFix(8000, 16), stopped, 8000).status, 'moving');
+assert.equal(evaluatePickupArrival(pickup, driverFix(8000, 41), stopped, 8000).status, 'near');
+const inaccurate = evaluatePickupArrival(pickup, driverFix(8000, 8, 30), stopped, 8000);
+assert.equal(inaccurate.status, 'uncertain');
+assert.equal(evaluatePickupArrival(pickup, driverFix(10000), inaccurate, 10000).status, 'moving');
+assert.equal(evaluatePickupArrival(pickup, driverFix(10000, 8, 5, 0), inaccurate, 10000).status, 'arrived');
+
 const steps = [1, 2].map(n => ({
   html_instructions: 'Continue', distance: { text: '120 m', value: 120 }, duration: { value: 60 },
   start_location: { lat: 0, lng: (n - 1) / 1000 }, end_location: { lat: 0, lng: n / 1000 },

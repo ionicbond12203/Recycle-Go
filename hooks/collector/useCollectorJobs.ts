@@ -3,7 +3,7 @@ import * as Location from 'expo-location';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { Alert } from 'react-native';
 import type { PickupRoute } from '../../domain/collector/pickupRoute';
-import { assignedContact, recoverPickupRoute, routeStorageKey } from '../../services/collector/collectorJobsService';
+import { AssignmentOutsideRadius, assignedContact, recoverPickupRoute, routeStorageKey } from '../../services/collector/collectorJobsService';
 import { withPickupTimeout } from '../../services/collector/pickupTimeout';
 import type { Job } from '../../types';
 import type { NavigationMode } from '../../types/collector';
@@ -22,6 +22,7 @@ export function useCollectorJobs({
 }: UseCollectorJobsOptions) {
   const [restoredId, setRestoredId] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
+  const [outsideRadius, setOutsideRadius] = useState(false);
   const [failed, setFailed] = useState(false);
   const restoreRef = useRef(onRestore);
   const writes = useRef(Promise.resolve());
@@ -59,14 +60,20 @@ export function useCollectorJobs({
     if (!collectorId) return;
     let active = true;
     setFailed(false);
-    withPickupTimeout(writes.current.then(() => recoverPickupRoute(collectorId))).then(route => {
+    setOutsideRadius(false);
+    withPickupTimeout(writes.current.then(() => recoverPickupRoute(collectorId, async () => {
+      const fix = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+      if (Date.now() - fix.timestamp > 15_000) throw new Error('Waiting for a fresh location');
+      return fix.coords;
+    }))).then(route => {
       if (!active) return;
       restoreRef.current(route);
       setRestoredId(collectorId);
       route.queue.forEach(job => void resolveAddressForJob(job));
     }).catch(error => {
       if (!active) return;
-      console.warn('Unable to restore pickup', error);
+      if (error instanceof AssignmentOutsideRadius) setOutsideRadius(true);
+      else console.warn('Unable to restore pickup', error);
       setFailed(true);
     });
     return () => { active = false; };
@@ -101,5 +108,5 @@ export function useCollectorJobs({
     setRestoredId(null);
     setRetry(n => n + 1);
   };
-  return { resolveAddressForJob, ready, failed, retryRestore, saveBeforeHandoff };
+  return { resolveAddressForJob, ready, failed, outsideRadius, retryRestore, saveBeforeHandoff };
 }

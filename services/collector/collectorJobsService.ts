@@ -1,6 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   buildNearbyJobs,
+  nearbyRequests,
+  PICKUP_RADIUS_METERS,
   type ContributorRow,
   type ProfileRow,
   type ScannedMaterialRow,
@@ -13,33 +15,34 @@ import type { Coordinate } from '../../types/collector';
 interface FindNearbyCollectorJobsOptions {
   collectorId: string | null;
   origin: Coordinate;
-  maxDistanceMeters?: number;
 }
 
-const DEFAULT_SEARCH_RADIUS_METERS = 10_000;
-
 export async function findNearbyCollectorJobs({
-  collectorId,
-  origin,
-  maxDistanceMeters = DEFAULT_SEARCH_RADIUS_METERS,
+  collectorId, origin,
 }: FindNearbyCollectorJobsOptions): Promise<Job[]> {
-  const collectorFilter = collectorId
-    ? `status.eq.active,and(status.eq.assigned,collector_id.eq.${collectorId})`
-    : 'status.eq.active';
-  const { data, error } = await supabase
-    .from('contributors')
-    .select('id, latitude, longitude, status, collector_id')
-    .or(collectorFilter)
-    .limit(50);
-
-  if (error) throw error;
-
-  return loadJobs(data ?? [], collectorId, origin, maxDistanceMeters);
+  // Limit the latitude band on the server, then apply the exact circular radius
+  // before selecting the nearest 50. An unrelated first page must not hide a pickup.
+  const latitudeSpan = PICKUP_RADIUS_METERS / 110_000;
+  const rows: ContributorRow[] = [];
+  const pageSize = 250;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await supabase.from('contributors')
+      .select('id, latitude, longitude, status, collector_id')
+      .eq('status', 'active').is('collector_id', null)
+      .gte('latitude', origin.latitude - latitudeSpan)
+      .lte('latitude', origin.latitude + latitudeSpan)
+      .order('id').range(offset, offset + pageSize - 1);
+    if (error) throw error;
+    rows.push(...data);
+    if (data.length < pageSize) break;
+  }
+  return loadJobs(rows, collectorId, origin, 50);
 }
 
 async function loadJobs(
-  contributors: ContributorRow[], collectorId: string | null, origin: Coordinate, maxDistanceMeters: number,
+  rows: ContributorRow[], collectorId: string | null, origin: Coordinate, limit = rows.length,
 ) {
+  const contributors = nearbyRequests(rows, collectorId, origin).slice(0, limit).map(row => row.contributor);
   const contributorIds = contributors.map((contributor) => contributor.id);
   if (contributorIds.length === 0) return [];
   const [profilesResult, materialsResult] = await Promise.all([
@@ -60,7 +63,6 @@ async function loadJobs(
     contributors,
     profiles: (profilesResult.data ?? []) as ProfileRow[],
     materials: (materialsResult.data ?? []) as ScannedMaterialRow[],
-    maxDistanceMeters,
   });
 }
 
@@ -93,7 +95,9 @@ export async function claimPickup(id: string, collectorId: string) {
 
 export const routeStorageKey = (collectorId: string) => 'collector-route:v1:' + collectorId;
 
-export async function recoverPickupRoute(collectorId: string) {
+export class AssignmentOutsideRadius extends Error {}
+
+export async function recoverPickupRoute(collectorId: string, locate: () => Promise<Coordinate>) {
   const saved = readPickupRoute(await AsyncStorage.getItem(routeStorageKey(collectorId)));
   const assigned = await supabase.from('contributors').select('id, latitude, longitude, status, collector_id')
     .eq('status', 'assigned').eq('collector_id', collectorId);
@@ -130,11 +134,17 @@ export async function recoverPickupRoute(collectorId: string) {
   const justFinished = receipt?.status === 'confirmed';
   const completed = (saved?.completed ?? 0) + (justFinished ? 1 : 0);
   const outstanding = justFinished ? rows.filter(row => row.id !== saved?.currentId) : rows;
-  const available = outstanding.length ? await loadJobs(outstanding, collectorId, outstanding[0], Infinity) : [];
+  const available = outstanding.length ? await loadJobs(outstanding, collectorId, await locate()) : [];
+  // Never discard a live assignment or overwrite its saved transaction while out of range.
+  if (current && !available.some(job => job.id === current.id)) {
+    throw new AssignmentOutsideRadius('Assigned pickup is outside the search radius.');
+  }
   const queue = restoreOrder([...ids, ...assigned.data.map(row => row.id)], available, current?.id ?? null);
   const job = queue.find(item => item.id === current?.id) ?? null;
+  const changed = queue.length !== ids.length || queue.some((item, i) => item.id !== ids[i]);
   return {
-    queue, job, completed, receipt, saved,
+    queue, job, completed, receipt,
+    saved: saved && changed ? { ...saved, legs: [], metrics: null, overview: false } : saved,
     total: Math.max(saved?.total ?? 0, completed + queue.length),
     arrived: !!job && (receipt?.status === 'pending' || (job.id === saved?.currentId && saved.arrived)),
   };

@@ -25,16 +25,42 @@ export function drivingProgress(steps: RouteStep[], index: number, location: Coo
 
 export const ARRIVAL_RADIUS_M = 45;
 export const MAX_FIX_AGE_MS = 15_000;
+const STOP_DURATION_MS = 6_000;
+const STOP_RADIUS_M = 4;
+const MAX_SAMPLE_GAP_MS = 5_000;
 
-// A fresh, slow fix must place the entire accuracy radius near the pickup.
+// A fresh fix must place the entire accuracy radius near the pickup.
 // 'arrived' unlocks confirmation. It never completes arrival on its own.
 export function arrivalSignal(distance: number, accuracy: number | null, ageMs: number, speed: number | null) {
   if (!Number.isFinite(distance) || distance < 0) return 'uncertain';
   if (distance > 150) return 'far';
   if (accuracy == null || !Number.isFinite(accuracy) || accuracy <= 0 || accuracy > 25
     || !Number.isFinite(ageMs) || ageMs < -2000 || ageMs > MAX_FIX_AGE_MS) return 'uncertain';
-  if (distance + accuracy <= ARRIVAL_RADIUS_M && (speed == null || (speed >= 0 && speed <= 3))) return 'arrived';
-  return 'near';
+  if (distance + accuracy > ARRIVAL_RADIUS_M) return 'near';
+  return speed == null || (speed >= 0 && speed <= 3) ? 'arrived' : 'moving';
+}
+
+type PickupFix = {
+  coords: Coordinate & { accuracy: number | null; speed: number | null };
+  timestamp: number;
+};
+
+export function evaluatePickupArrival(
+  pickup: Coordinate, fix: PickupFix, previous: { fix: PickupFix; anchor: PickupFix | null } | null, now: number,
+) {
+  const { latitude, longitude, accuracy, speed } = fix.coords;
+  const distance = getHaversineDistance(latitude, longitude, pickup.latitude, pickup.longitude);
+  const status = arrivalSignal(distance, accuracy, now - fix.timestamp, speed);
+  if (status !== 'moving') return { status, fix, anchor: null } as const;
+
+  // Some GPS providers keep reporting the last driving speed after stopping.
+  // Compare fresh samples to a fixed point so slow drift can't accumulate unnoticed.
+  const start = previous?.anchor;
+  const anchor = start && fix.timestamp >= previous.fix.timestamp
+    && fix.timestamp - previous.fix.timestamp <= MAX_SAMPLE_GAP_MS
+    && getHaversineDistance(latitude, longitude, start.coords.latitude, start.coords.longitude) <= STOP_RADIUS_M
+    ? start : fix;
+  return { status: fix.timestamp - anchor.timestamp >= STOP_DURATION_MS ? 'arrived' : 'moving', fix, anchor } as const;
 }
 
 export function validStep(step: RouteStep) {
