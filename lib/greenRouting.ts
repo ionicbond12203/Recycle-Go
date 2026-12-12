@@ -1,4 +1,4 @@
-import type { Coordinate } from '../types/collector';
+import type { Coordinate, DirectionsLeg } from '../types/collector';
 import type { RouteMetrics } from './algorithms';
 import { fetchGoogleDirections, fetchGoogleElevation } from './googleApiCostGuard';
 
@@ -6,10 +6,7 @@ type RouteSource = 'standard' | 'avoidHighways';
 
 interface DirectionsRoute {
   overview_polyline?: { points?: string };
-  legs?: {
-    distance?: { value?: number };
-    duration?: { value?: number };
-  }[];
+  legs?: DirectionsLeg[];
 }
 
 interface CandidateRoute {
@@ -23,6 +20,7 @@ interface CandidateRoute {
 }
 
 export interface GreenRouteResult {
+  legs: DirectionsLeg[];
   coordinates: Coordinate[];
   metrics: RouteMetrics;
 }
@@ -201,6 +199,7 @@ export async function fetchGreenRoute(
     throw new Error('Green route requires at least one stop.');
   }
 
+  const legs: DirectionsLeg[] = [];
   let current = origin;
   let coordinates: Coordinate[] = [];
   let distance = 0;
@@ -214,6 +213,7 @@ export async function fetchGreenRoute(
 
   for (const stop of stops) {
     const { selected, standard } = await fetchBestGreenLeg(current, stop, apiKey);
+    legs.push(...(selected.route.legs ?? []));
     const legCoordinates = coordinates.length > 0
       ? selected.coordinates.slice(1)
       : selected.coordinates;
@@ -232,6 +232,7 @@ export async function fetchGreenRoute(
 
   return {
     coordinates,
+    legs,
     metrics: {
       distance,
       duration,

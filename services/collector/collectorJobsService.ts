@@ -6,7 +6,7 @@ import {
   type ScannedMaterialRow,
 } from '../../domain/collector/buildNearbyJobs';
 import { supabase } from '../../lib/supabase';
-import { readPickupRoute, restoreOrder } from '../../domain/collector/pickupRoute';
+import { checkQueueOwnership, readPickupRoute, restoreOrder } from '../../domain/collector/pickupRoute';
 import type { Job, Transaction } from '../../types';
 import type { Coordinate } from '../../types/collector';
 
@@ -68,6 +68,12 @@ export async function assignedContact(id: string): Promise<ProfileRow | null> {
   const { data, error } = await supabase.rpc('pickup_contacts', { p_ids: [id] }).maybeSingle<ProfileRow>();
   if (error) throw error;
   return data;
+}
+
+export async function verifyQueue(ids: string[], collectorId: string) {
+  const { data, error } = await supabase.from('contributors').select('id, status, collector_id').in('id', ids);
+  if (error) throw error;
+  return checkQueueOwnership(ids, collectorId, data);
 }
 
 export async function claimPickup(id: string, collectorId: string) {

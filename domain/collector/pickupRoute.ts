@@ -23,6 +23,9 @@ export type PickupIssue = 'absent' | 'unreachable';
 
 export interface PickupRoute {
   issue?: PickupIssue;
+  history?: string[];
+  legs?: StoredLeg[];
+  metricsScope?: 'plan' | 'tail' | 'leg';
   ids: string[];
   currentId: string | null;
   transactionId: string | null;
@@ -46,6 +49,10 @@ export function readPickupRoute(raw: string | null): PickupRoute | null {
     if (route.transactionId !== null && typeof route.transactionId !== 'string') return null;
     if (typeof route.arrived !== 'boolean' || typeof route.overview !== 'boolean') return null;
     if (!route.currentId || (route.issue !== 'absent' && route.issue !== 'unreachable')) delete route.issue;
+    if (!Array.isArray(route.history) || !route.history.every((label: unknown) => typeof label === 'string')) delete route.history;
+    if (!Array.isArray(route.legs) || !route.legs.every((leg: StoredLeg) =>
+      leg && typeof leg.id === 'string' && Number.isFinite(leg.distance) && leg.distance >= 0
+      && Number.isFinite(leg.duration) && leg.duration >= 0)) delete route.legs;
     const metrics = route.metrics;
     if (metrics && ![metrics.distance, metrics.duration, metrics.elevationGain, metrics.energyScore].every(Number.isFinite)) {
       route.metrics = null;
@@ -83,4 +90,43 @@ export function parsePickupWeight(input: string) {
   const weight = Number(value);
   if (!/^(?:\d+\.?\d*|\.\d+)$/.test(value) || !Number.isFinite(weight) || weight <= 0) return null;
   return weight;
+}
+
+// Display units are kilometres and minutes. Keep the solver's research metrics separate.
+export interface StoredLeg {
+  id: string;
+  distance: number;
+  duration: number;
+}
+
+export function remainingTrip(ids: string[], legs: StoredLeg[]) {
+  if (!ids.length) return null;
+  const start = legs.findIndex(leg => leg.id === ids[0]);
+  if (start < 0 || legs.length - start !== ids.length || ids.some((id, i) => legs[start + i].id !== id)) return null;
+  return legs.slice(start).reduce((total, leg) => ({
+    distance: total.distance + leg.distance, duration: total.duration + leg.duration,
+  }), { distance: 0, duration: 0 });
+}
+
+export function orderedStops<T extends { id: string }>(stops: T[], path: { id: string | number }[]) {
+  const byId = new Map<string | number, T>(stops.map(job => [job.id, job]));
+  const ordered = path.slice(1).map(point => byId.get(point.id)).filter((item): item is T => !!item);
+  if (path.length !== stops.length + 1 || ordered.length !== stops.length || new Set(ordered).size !== stops.length) {
+    throw new Error('Incomplete route');
+  }
+  return ordered;
+}
+
+export function checkQueueOwnership(
+  ids: string[], collector: string, rows: { id: string; status: string; collector_id: string | null }[],
+) {
+  const byId = new Map(rows.map(row => [row.id, row]));
+  const current = byId.get(ids[0]);
+  if (current?.status !== 'assigned' || current.collector_id !== collector) return 'lost';
+  for (const id of ids.slice(1)) {
+    const row = byId.get(id);
+    if (row?.status === 'assigned' && row.collector_id === collector) return 'assigned';
+    if (row?.status !== 'active' || row.collector_id !== null) return 'unavailable';
+  }
+  return 'valid';
 }

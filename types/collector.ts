@@ -26,3 +26,9 @@ export interface RouteStep {
   };
   maneuver?: string;
 }
+
+export interface DirectionsLeg {
+  distance?: { value?: number };
+  duration?: { value?: number };
+  steps?: RouteStep[];
+}

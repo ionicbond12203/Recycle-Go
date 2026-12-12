@@ -9,7 +9,7 @@ import type { RouteMetrics } from '../../lib/algorithms';
 import { fetchElevationGain, fetchGreenRoute } from '../../lib/greenRouting';
 import { selectPaidRouteStops } from '../../lib/routeCostPolicy';
 import type { CollectorAppState, Job, MapType } from '../../types';
-import type { AlgorithmMode, Coordinate, NavigationMode } from '../../types/collector';
+import type { AlgorithmMode, Coordinate, DirectionsLeg, NavigationMode } from '../../types/collector';
 import { collectorHomeStyles as styles } from './collectorHomeStyles';
 
 function StopMarker({ job, index, selected, current, onPress }: {
@@ -57,7 +57,7 @@ interface CollectorMapLayerProps {
   googleMapsApiKey: string;
   showFullQueueRoute: boolean;
   onMarkerPress: (job: Job) => void;
-  onRouteReady: (info: { distance: number; duration: number }) => void;
+  onRouteReady: (legs: DirectionsLeg[]) => void;
   onRouteMetricsReady: (metrics: RouteMetrics) => void;
   onRouteError: (error: unknown) => void;
 }
@@ -69,7 +69,7 @@ interface GreenRoutePolylineProps {
   apiKey: string;
   strokeWidth: number;
   strokeColor: string;
-  onRouteReady: (info: { distance: number; duration: number }) => void;
+  onRouteReady: (legs: DirectionsLeg[]) => void;
   onRouteMetricsReady: (metrics: RouteMetrics) => void;
   onRouteError: (error: unknown) => void;
 }
@@ -85,6 +85,8 @@ function GreenRoutePolyline({
   onRouteMetricsReady,
   onRouteError,
 }: GreenRoutePolylineProps) {
+  const readyRef = React.useRef(onRouteReady);
+  readyRef.current = onRouteReady;
   const [coordinates, setCoordinates] = React.useState<Coordinate[]>([]);
 
   React.useEffect(() => {
@@ -94,10 +96,7 @@ function GreenRoutePolyline({
       .then((result) => {
         if (cancelled) return;
         setCoordinates(result.coordinates);
-        onRouteReady({
-          distance: result.metrics.distance / 1000,
-          duration: result.metrics.duration / 60,
-        });
+        readyRef.current(result.legs);
         onRouteMetricsReady(result.metrics);
       })
       .catch((error) => {
@@ -109,7 +108,9 @@ function GreenRoutePolyline({
     return () => {
       cancelled = true;
     };
-  }, [routeKey, origin, stops, apiKey, onRouteReady, onRouteMetricsReady, onRouteError]);
+  // Address and contact lookups can replace job objects without changing the route.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeKey, apiKey, onRouteMetricsReady, onRouteError]);
 
   if (coordinates.length < 2) return null;
 
@@ -169,6 +170,7 @@ export default function CollectorMapLayer({
   );
   const routeKey = [
     activeJob?.id || 'route',
+    JSON.stringify(routeStops),
     algorithmMode,
     routeOrigin.latitude.toFixed(5),
     routeOrigin.longitude.toFixed(5),
@@ -244,7 +246,7 @@ export default function CollectorMapLayer({
           strokeColor={colors.mapRoute}
           mode="driving"
           onReady={(result) => {
-            onRouteReady({ distance: result.distance, duration: result.duration });
+            onRouteReady(result.response.routes[0].legs ?? []);
             // Compute path-sampled elevation for consistent measurement with Green mode
             if (googleMapsApiKey && result.coordinates?.length > 1) {
               fetchElevationGain(result.coordinates, googleMapsApiKey).then(elevGain => {

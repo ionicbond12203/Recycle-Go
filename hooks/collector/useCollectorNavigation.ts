@@ -1,37 +1,14 @@
-import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useRef, useState } from 'react';
 import { PanResponder } from 'react-native';
-import { solveRealTSP, type Point, type RouteMetrics } from '../../lib/algorithms';
-import type { Job } from '../../types';
-import type { AlgorithmMode, Coordinate } from '../../types/collector';
+import type { AlgorithmMode } from '../../types/collector';
 
-interface UseCollectorNavigationOptions {
-  activeQueue: Job[];
-  getCurrentLocation: () => Coordinate;
-  googleMapsApiKey: string;
-  setActiveQueue: Dispatch<SetStateAction<Job[]>>;
-  setRouteMetrics: Dispatch<SetStateAction<RouteMetrics | null>>;
-  setActiveJob: Dispatch<SetStateAction<Job | null>>;
-  onOptimizationSuccess?: () => void;
-  onOptimizationError?: (error: unknown) => void;
-}
-
-export function useCollectorNavigation({
-  activeQueue,
-  getCurrentLocation,
-  googleMapsApiKey,
-  setActiveQueue,
-  setRouteMetrics,
-  setActiveJob,
-  onOptimizationSuccess,
-  onOptimizationError,
-}: UseCollectorNavigationOptions) {
+export function useCollectorNavigation() {
   const [algorithmMode, setAlgorithmMode] = useState<AlgorithmMode>('standard');
   const [algoToggleWidth, setAlgoToggleWidth] = useState(0);
   const [algoThumbX, setAlgoThumbX] = useState(0);
   const algorithmModeRef = useRef<AlgorithmMode>('standard');
   const algoToggleWidthRef = useRef(0);
   const algoDragStartRef = useRef(0);
-  const routeOptimizationInFlightRef = useRef(false);
 
   const getAlgoThumbTravel = () => Math.max(0, (algoToggleWidthRef.current - 8) / 2);
 
@@ -63,30 +40,6 @@ export function useCollectorNavigation({
     },
   })).current;
 
-  const reoptimizeRoute = async (mode: AlgorithmMode) => {
-    if (activeQueue.length < 2 || routeOptimizationInFlightRef.current) return;
-
-    routeOptimizationInFlightRef.current = true;
-    const currentLocation = getCurrentLocation();
-    const startPoint: Point = { id: 'start', latitude: currentLocation.latitude, longitude: currentLocation.longitude };
-    try {
-      const result = await solveRealTSP(startPoint, activeQueue, googleMapsApiKey, mode);
-      const optimizedJobs = result.path.slice(1).map((p: Point) =>
-        activeQueue.find((j: Job) => j.id === p.id)
-      ).filter(Boolean) as Job[];
-
-      setActiveQueue(optimizedJobs);
-      setRouteMetrics(result.metrics);
-      setActiveJob(optimizedJobs[0]);
-      onOptimizationSuccess?.();
-    } catch (err) {
-      console.error("Optimization failed:", err);
-      onOptimizationError?.(err);
-    } finally {
-      routeOptimizationInFlightRef.current = false;
-    }
-  };
-
   return {
     algorithmMode,
     algoToggleWidth,
@@ -97,6 +50,5 @@ export function useCollectorNavigation({
     selectAlgorithmMode,
     setAlgoToggleWidth,
     setAlgoThumbX,
-    reoptimizeRoute,
   };
 }

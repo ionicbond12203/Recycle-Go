@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { isRoutingTestStop, parsePickupWeight, pickupAddress, pickupName, readPickupRoute, restoreOrder, routeSelection, stopProgress } from '../domain/collector/pickupRoute.ts';
+import { checkQueueOwnership, orderedStops, remainingTrip, isRoutingTestStop, parsePickupWeight, pickupAddress, pickupName, readPickupRoute, restoreOrder, routeSelection, stopProgress } from '../domain/collector/pickupRoute.ts';
 import { receiptPhase, reviewWeight } from '../domain/collector/weightReview.ts';
 import { withPickupTimeout } from '../services/collector/pickupTimeout.ts';
 
@@ -21,6 +21,23 @@ assert.deepEqual(routeSelection([], null), []);
 assert.deepEqual(stopProgress(0, 0, 0), { current: 1, total: 1 });
 assert.deepEqual(stopProgress(2, 3, 5), { current: 3, total: 5 });
 assert.deepEqual(stopProgress(2, 2, 5), { current: 3, total: 5 });
+
+const stops = [first, second, removed];
+const path = [{ id: 'start' }, removed, second];
+assert.deepEqual([first, ...orderedStops(stops.slice(1), path)], [first, removed, second]);
+assert.throws(() => orderedStops(stops.slice(1), [first, second, second]));
+assert.throws(() => orderedStops(stops.slice(1), [first, second]));
+const rows = stops.map(({ id }, index) => ({
+  id, status: index ? 'active' : 'assigned', collector_id: index ? null : 'me',
+}));
+assert.equal(checkQueueOwnership(['a', 'b'], 'me', rows), 'valid');
+assert.equal(checkQueueOwnership(['a', 'b'], 'someone', rows), 'lost');
+assert.equal(checkQueueOwnership(['a', 'b'], 'me', rows.slice(0, 1)), 'unavailable');
+assert.equal(checkQueueOwnership(['a', 'b'], 'me', [rows[0], { ...rows[0], id: 'b' }]), 'assigned');
+const legs = stops.map(({ id }, index) => ({ id, distance: index + 1, duration: 2 }));
+assert.deepEqual(remainingTrip(['b', 'c'], legs), { distance: 5, duration: 4 });
+assert.equal(remainingTrip(['a', 'c'], legs), null);
+assert.equal(remainingTrip(['a', 'b'], legs), null);
 
 for (const mode of ['green', 'standard']) {
   const route = {

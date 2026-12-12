@@ -14,6 +14,8 @@ interface RouteInfo {
 }
 
 interface NavigationOverviewPanelProps {
+  onOverview: () => void;
+  metricsScope: string;
   onHeight: (height: number) => void;
   bottomInset: number;
   colors: ThemeColors;
@@ -32,6 +34,8 @@ interface NavigationOverviewPanelProps {
 }
 
 export function NavigationOverviewPanel({
+  onOverview,
+  metricsScope,
   onHeight,
   bottomInset,
   colors,
@@ -56,7 +60,11 @@ export function NavigationOverviewPanel({
 
   return (
     <View onLayout={event => onHeight(event.nativeEvent.layout.height)} style={[styles.navPanel, { paddingBottom: bottomInset + 10, backgroundColor: isDark ? 'rgba(30,30,30,0.95)' : '#FFF' }]}>
-      <View style={styles.dragHandle} />
+      <TouchableOpacity style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 12, gap: 6 }} onPress={onOverview}>
+        <Ionicons name="list" size={20} color={colors.primary} />
+        <Text style={{ fontWeight: '800', color: colors.primary }}>Route overview</Text>
+        <Ionicons name="chevron-up" size={16} color={colors.primary} />
+      </TouchableOpacity>
       <View style={styles.navHeader}>
         <UserAvatar uri={activeJob.contributorAvatar} name={activeJob.contributorName} style={styles.navAvatar} />
         <View style={{ flex: 1, marginHorizontal: 12, justifyContent: 'center' }}>
@@ -66,12 +74,9 @@ export function NavigationOverviewPanel({
           <Text style={[styles.navSub, { color: colors.textSecondary }]}>STOP {currentStop} OF {totalStops}</Text>
         </View>
         <View style={styles.statsContainer}>
-          <Text style={[styles.navTime, { color: colors.primary }]}>
-            {routeMetrics ? Math.ceil(routeMetrics.duration / 60) : (routeInfo ? Math.ceil(routeInfo.duration) : 0)} min
-          </Text>
-          <Text style={[styles.navDist, { color: colors.textSecondary }]}>
-            {routeMetrics ? (routeMetrics.distance / 1000).toFixed(2) : (routeInfo ? routeInfo.distance.toFixed(2) : '0.00')} km
-          </Text>
+          <Text style={[styles.navSub, { color: colors.textSecondary }]}>THIS LEG</Text>
+          <Text style={[styles.navTime, { color: colors.primary }]}>{routeInfo ? Math.ceil(routeInfo.duration) + ' min' : '—'}</Text>
+          <Text style={[styles.navDist, { color: colors.textSecondary }]}>{routeInfo ? routeInfo.distance.toFixed(2) + ' km' : '—'}</Text>
         </View>
       </View>
 
@@ -88,7 +93,7 @@ export function NavigationOverviewPanel({
       {routeMetrics && (
         <View style={[styles.optimizationStats, { backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : '#F8FAFC', borderColor: colors.border }]}>
           <TouchableOpacity onPress={onShowInnovation} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-            <Text style={[styles.optTitle, { color: colors.text, marginBottom: 0 }]}>REAL-TIME ROUTE OPTIMIZATION</Text>
+            <Text style={[styles.optTitle, { color: colors.text, marginBottom: 0 }]}>{metricsScope === 'tail' ? 'PLAN AFTER THIS STOP' : metricsScope === 'leg' ? 'CURRENT LEG' : 'PLANNED ROUTE'}</Text>
             <MaterialCommunityIcons name="information-outline" size={18} color={colors.primary} />
           </TouchableOpacity>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 }}>
