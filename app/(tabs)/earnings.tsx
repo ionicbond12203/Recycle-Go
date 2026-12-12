@@ -69,14 +69,19 @@ export default function EarningsScreen() {
     };
 
     const fetchHistory = async () => {
-      const { data } = await supabase.from('transactions')
-        .select(`*, contributors(name, address)`)
+      // Receipts have no contributor FK. A later pickup can also have a different address.
+      const { data, error } = await supabase.from('transactions')
+        .select('*')
         .eq('collector_id', user.id)
         .eq('status', 'confirmed')
         .order('created_at', { ascending: false })
         .limit(50);
 
-      if (data) setHistory(data);
+      if (error) {
+        console.warn('Unable to load confirmed pickups', error.message);
+        return;
+      }
+      setHistory(data);
     };
 
     fetchBalance();
@@ -219,7 +224,7 @@ export default function EarningsScreen() {
                   <View style={styles.itemDetails}>
                     <Text style={[styles.itemTitle, { color: currentTheme.textPrimary }]}>{item.weight_kg}kg Collection</Text>
                     <Text style={[styles.itemSub, { color: currentTheme.textSecondary }]}>
-                      {new Date(item.created_at).toLocaleDateString()} • {item.contributors?.address || 'Verified pickup'}
+                      {new Date(item.created_at).toLocaleDateString()} • Verified pickup
                     </Text>
                   </View>
                   <View style={styles.itemAmountWrapper}>
