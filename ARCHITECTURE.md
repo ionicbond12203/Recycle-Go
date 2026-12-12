@@ -23,6 +23,8 @@ domain
 ## Collector feature example
 
 - `app/(tabs)/home.tsx` orchestrates the collector workflow state machine.
+- `hooks/collector/useCollectorTracking.ts` manages foreground watches, external navigation and return-to-app location refresh.
+- `domain/collector/driving.ts` estimates leg progress and evaluates arrival from GPS fixes.
 - `components/collector/CollectorNavigationPanels.tsx` renders route and driving panels.
 - `services/collector/collectorJobsService.ts` performs batched job-related queries.
 - `domain/collector/buildNearbyJobs.ts` filters and maps database rows into `Job` objects.
@@ -39,9 +41,6 @@ domain
 
 ## Next extraction targets
 
-The collector screen still coordinates location tracking and transaction state. Extract these incrementally rather than rewriting the screen:
-
-1. Move foreground/background navigation tracking into `hooks/collector/useCollectorTracking.ts`.
-2. Move accept/finish transaction commands into a collector workflow service.
-3. Represent collector workflow transitions as a typed reducer and test allowed transitions.
-4. Apply the same `screen -> hook/service -> domain` direction to contributor and admin features.
+1. Move accept/finish transaction commands into a collector workflow service.
+2. Represent collector workflow transitions as a typed reducer and test allowed transitions.
+3. Apply the same `screen -> hook/service -> domain` direction to contributor and admin features.
