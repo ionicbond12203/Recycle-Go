@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
-import { parsePickupWeight, readPickupRoute, restoreOrder, routeSelection, stopProgress } from '../domain/collector/pickupRoute.ts';
+import { isRoutingTestStop, parsePickupWeight, readPickupRoute, restoreOrder, routeSelection, stopProgress } from '../domain/collector/pickupRoute.ts';
 import { withPickupTimeout } from '../services/collector/pickupTimeout.ts';
+
+assert.equal(isRoutingTestStop('00000000-0000-4000-8000-0000000000a1'), true);
+assert.equal(isRoutingTestStop('test_algo_abc'), true);
+assert.equal(isRoutingTestStop('291dfb22-40c3-4fbd-8ad5-3f83018ca082'), false);
 
 const first = { id: 'a' };
 const second = { id: 'b' };

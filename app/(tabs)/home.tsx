@@ -53,7 +53,7 @@ import {
   shouldUseDistanceMatrix,
 } from '../../lib/googleApiCostGuard';
 import { shouldRefreshRoute } from '../../lib/routeRefreshPolicy';
-import { routeSelection, stopProgress } from '../../domain/collector/pickupRoute';
+import { isRoutingTestStop, routeSelection, stopProgress } from '../../domain/collector/pickupRoute';
 import { withPickupTimeout } from '../../services/collector/pickupTimeout';
 import { claimPickup, findNearbyCollectorJobs } from '../../services/collector/collectorJobsService';
 import { CollectorAppState, Job, MapType, Transaction } from '../../types';
@@ -1033,6 +1033,10 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     if (!activeJob) return;
     if (hasPendingWeightConfirmation) {
       setIsWeightModalOpen(true);
+      return;
+    }
+    if (isRoutingTestStop(activeJob.id)) {
+      Alert.alert(t('collector.testStop'), t('collector.testStopExplanation'));
       return;
     }
     setActualWeight("");

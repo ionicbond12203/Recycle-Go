@@ -1,6 +1,11 @@
 import type { RouteMetrics } from '../../lib/algorithms';
 import type { AlgorithmMode } from '../../types/collector';
 
+// Reserved by seed_test_contributors.mjs for routing tests without Auth accounts.
+export function isRoutingTestStop(id: string) {
+  return id.startsWith('00000000-0000-4000-8000-') || id.startsWith('test_algo_');
+}
+
 export interface PickupRoute {
   ids: string[];
   currentId: string | null;

@@ -281,6 +281,8 @@ export const translations = {
             enterWeight: "Enter Weight",
             noJobs: "No jobs nearby",
             noContributor: "No contributors found",
+            testStop: "Route test stop",
+            testStopExplanation: "This stop has no Contributor account to confirm a weight. To test settlement, use a pickup requested by a signed-in Contributor.",
             waitingConfirmation: "Waiting for Contributor to confirm...",
             checkApp: "Ask them to check their app.",
             cancelRequest: "Cancel Request"
@@ -430,6 +432,8 @@ export const translations = {
             enterWeight: "输入重量",
             noJobs: "附近没有工作",
             noContributor: "未找到贡献者",
+            testStop: "路线测试点",
+            testStopExplanation: "这个测试点没有可确认重量的贡献者账号。要测试结算，请使用已登录的贡献者发起的取件请求。",
             waitingConfirmation: "等待贡献者确认...",
             checkApp: "请让他们查看应用程序。",
             cancelRequest: "取消请求"
@@ -812,6 +816,8 @@ export const translations = {
             enterWeight: "Masukkan Berat",
             noJobs: "Tiada kerja berdekatan",
             noContributor: "Tiada penyumbang ditemui",
+            testStop: "Hentian ujian laluan",
+            testStopExplanation: "Hentian ini tiada akaun Penyumbang untuk mengesahkan berat. Untuk menguji bayaran, gunakan permintaan daripada Penyumbang yang telah log masuk.",
             waitingConfirmation: "Menunggu Penyumbang sahkan...",
             checkApp: "Minta mereka semak aplikasi.",
             cancelRequest: "Batal Permintaan"
