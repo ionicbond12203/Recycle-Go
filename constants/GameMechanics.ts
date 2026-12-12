@@ -17,9 +17,9 @@ export const GameMechanics = {
         ANIMATION_DURATION: 1000,
         EARTH_RADIUS: 6371e3,
         DRIVING_VIEW: {
-            pitch: 75,
-            zoom: 19.5,
-            altitude: 15
+            pitch: 48,
+            zoom: 17.7,
+            altitude: 180
         }
     },
     SAFETY_ADVICE: {

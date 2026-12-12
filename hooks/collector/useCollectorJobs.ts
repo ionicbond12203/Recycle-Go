@@ -6,6 +6,7 @@ import type { PickupRoute } from '../../domain/collector/pickupRoute';
 import { assignedContact, recoverPickupRoute, routeStorageKey } from '../../services/collector/collectorJobsService';
 import { withPickupTimeout } from '../../services/collector/pickupTimeout';
 import type { Job } from '../../types';
+import type { NavigationMode } from '../../types/collector';
 
 interface UseCollectorJobsOptions {
   collectorId: string | null;
@@ -74,20 +75,31 @@ export function useCollectorJobs({
   // Never overwrite storage with the first empty render during hydration.
   const ready = !!collectorId && restoredId === collectorId;
   const serialized = snapshot.ids.length ? JSON.stringify(snapshot) : null;
-  useEffect(() => {
-    if (!ready) return;
+  const persist = useCallback((value: string | null) => {
+    if (!collectorId) return;
     const key = routeStorageKey(collectorId);
-    writes.current = writes.current.then(() => serialized
-      ? AsyncStorage.setItem(key, serialized)
+    writes.current = writes.current.then(() => value
+      ? AsyncStorage.setItem(key, value)
       : AsyncStorage.removeItem(key)
     ).catch(() => {
       Alert.alert('Storage unavailable', 'Your route could not be saved on this device.');
     });
-  }, [collectorId, ready, serialized]);
+    return writes.current;
+  }, [collectorId]);
+  useEffect(() => {
+    if (ready) void persist(serialized);
+  }, [persist, ready, serialized]);
+
+  // Android can suspend the JS thread the moment Maps comes to the foreground.
+  const saveBeforeHandoff = (drivingMode: NavigationMode) => {
+    if (ready && snapshot.currentId) {
+      return persist(JSON.stringify({ ...snapshot, arrived: false, overview: false, drivingMode }));
+    }
+  };
 
   const retryRestore = () => {
     setRestoredId(null);
     setRetry(n => n + 1);
   };
-  return { resolveAddressForJob, ready, failed, retryRestore };
+  return { resolveAddressForJob, ready, failed, retryRestore, saveBeforeHandoff };
 }

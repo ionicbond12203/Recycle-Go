@@ -2,9 +2,9 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Dimensions, Linking, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Linking, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
-import MapView, { type MapMarker } from 'react-native-maps';
+import MapView from 'react-native-maps';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import CollectorMapLayer from '../../components/collector/CollectorMapLayer';
 import { InternalDrivingOverlay, NavigationOverviewPanel } from '../../components/collector/CollectorNavigationPanels';
@@ -48,9 +48,10 @@ import {
   shouldNotifyBillableApiError,
   shouldUseDistanceMatrix,
 } from '../../lib/googleApiCostGuard';
-import { drivingProgress, arrivalSignal } from '../../domain/collector/driving';
+import { drivingProgress, stepBearing, validStep } from '../../domain/collector/driving';
+import { usePickupArrival } from '../../hooks/collector/usePickupArrival';
 import { shouldRefreshRoute } from '../../lib/routeRefreshPolicy';
-import { type PickupIssue, type StoredLeg, orderedStops, remainingTrip, pickupAddress, isRoutingTestStop, routeSelection, stopProgress } from '../../domain/collector/pickupRoute';
+import { type PickupIssue, type StoredLeg, orderedStops, remainingTrip, pickupAddress, isRoutingTestStop, resumeDriving, routeSelection, stopProgress } from '../../domain/collector/pickupRoute';
 import { withPickupTimeout } from '../../services/collector/pickupTimeout';
 import { verifyQueue, claimPickup, findNearbyCollectorJobs } from '../../services/collector/collectorJobsService';
 import { CollectorAppState, Job, MapType, Transaction } from '../../types';
@@ -60,7 +61,12 @@ import type { AlgorithmMode, DirectionsLeg, Coordinate, NavigationMode, NextTurn
 // --- Configuration ---
 /** Google Maps API Key from environment variables. Essential for MapView and Directions API. */
 const GOOGLE_MAPS_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY!;
-const { height } = Dimensions.get('window');
+const awaitingDirections: NextTurn = {
+  instruction: 'Getting directions',
+  subInstruction: 'Finding the route to your pickup',
+  distance: '',
+  icon: 'navigation',
+};
 
 
 /**
@@ -89,8 +95,8 @@ export default function CollectorHomeScreen() {
 function CollectorSession({ collectorId }: { collectorId: string }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const mapRef = useRef<MapView>(null);
-  const collectorMarkerRef = useRef<MapMarker>(null);
+  const [map, setMap] = useState<MapView | null>(null);
+  const { height } = useWindowDimensions();
   const { colors, isDark } = useTheme();
   const { t } = useLanguage();
 
@@ -133,7 +139,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   const [metricsScope, setMetricsScope] = useState<'leg' | 'plan' | 'tail'>('leg');
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [editingRoute, setEditingRoute] = useState(false);
-  const followCamera = useRef(true);
+  const [following, setFollowing] = useState(true);
   const northUpRef = useRef(false);
   const [northUp, setNorthUp] = useState(false);
   const [routeFailed, setRouteFailed] = useState(false);
@@ -162,6 +168,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
    * `external`: Launch Google Maps/Waze app.
    */
   const [navigationMode, setNavigationMode] = useState<NavigationMode>('internal');
+  const guiding = appState === 'driving' && navigationMode === 'internal';
   // --- Real-time Navigation Logic ---
   /** Full list of maneuvers/steps for the current route leg. */
   const routeStepsRef = useRef<RouteStep[]>([]);
@@ -181,16 +188,11 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   const [locationAttempt, setLocationAttempt] = useState(0);
   const lastFix = useRef(0);
   const arrivalLock = useRef(false);
-  const lastArrivalSignal = useRef('far');
+  const arrival = usePickupArrival(appState === 'driving' ? activeJob : null);
 
   // --- Driving UI State ---
   /** Stores the next navigation instruction to display to the driver. */
-  const [nextTurn, setNextTurn] = useState<NextTurn>({
-    instruction: "Ready to start",
-    subInstruction: "Head towards pickup",
-    distance: "0 m",
-    icon: "navigation"
-  });
+  const [nextTurn, setNextTurn] = useState<NextTurn>(awaitingDirections);
 
   const [routeMetrics, setRouteMetrics] = useState<RouteMetrics | null>(null);
   const handleRouteMetricsReady = React.useCallback((newMetrics: RouteMetrics) => {
@@ -261,9 +263,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   });
   const { updateSupabaseLocation } = useCollectorLocation({ collectorId, appState });
   const onTrip = appState === 'navigating' || appState === 'driving' || appState === 'arrived';
-  const onTripRef = useRef(onTrip);
-  onTripRef.current = onTrip;
-  const { resolveAddressForJob, ready, failed, retryRestore } = useCollectorJobs({
+  const { resolveAddressForJob, ready, failed, retryRestore, saveBeforeHandoff } = useCollectorJobs({
     collectorId,
     setActiveJob,
     setAvailableJobs,
@@ -275,6 +275,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       transactionId: currentTransactionId,
       issue: onTrip ? issue : undefined,
       arrived: appState === 'arrived',
+      drivingMode: appState === 'driving' ? navigationMode : undefined,
       completed: completedStops,
       total: routeTotal,
       mode: algorithmMode,
@@ -298,8 +299,10 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         // Only solver metrics describe the saved plan across sessions.
         const solverPlan = saved?.metricsScope === 'plan' || saved?.metricsScope === 'tail';
         setRouteMetrics(solverPlan ? saved?.metrics ?? null : null);
-        setShowFullQueueRoute(!!saved?.overview && !arrived);
-        setAppState(arrived ? 'arrived' : 'navigating');
+        const resume = resumeDriving(saved, job.id, arrived);
+        setShowFullQueueRoute(!!saved?.overview && !arrived && !resume);
+        setNavigationMode(resume ?? 'internal');
+        setAppState(arrived ? 'arrived' : resume ? 'driving' : 'navigating');
         if (receipt?.status === 'pending') restorePending(receipt);
       } else if (queue.length) {
         setAppState('request_received');
@@ -316,7 +319,14 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   const [heading, setHeading] = useState(0);
   const [previewHeight, setPreviewHeight] = useState(0);
   const [overviewHeight, setOverviewHeight] = useState(0);
-  const panelHeight = appState === 'navigating' ? overviewHeight : 120 + insets.bottom + (activeJob ? previewHeight : 76);
+  const previewBottom = insets.bottom + 10;
+  const panelHeight = appState === 'navigating' ? overviewHeight : previewBottom + previewHeight;
+  useEffect(() => {
+    if (map && located && appState === 'idle') {
+      map.animateToRegion({ ...latestDriverLocationRef.current, latitudeDelta: 0.05, longitudeDelta: 0.05 }, 500);
+    }
+  }, [map, located, appState]);
+
   const fitPoints = useRef<Job[]>([]);
   const [previewQueue, setPreviewQueue] = useState(false);
   fitPoints.current = (appState === 'navigating' && showFullQueueRoute) || (appState === 'request_received' && previewQueue && activeQueue.length) ? activeQueue
@@ -328,13 +338,13 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     const frame = requestAnimationFrame(() => {
       const points = fitPoints.current;
       if (!points.length) return;
-      mapRef.current?.fitToCoordinates(
+      map?.fitToCoordinates(
         [latestDriverLocationRef.current, ...points.map(({ latitude, longitude }) => ({ latitude, longitude }))],
         { edgePadding: { top: 88, right: 110, bottom: 44, left: 44 }, animated: true }
       );
     });
     return () => cancelAnimationFrame(frame);
-  }, [appState, focusId, fitOrder, panelHeight, showFullQueueRoute, located]);
+  }, [appState, focusId, fitOrder, panelHeight, showFullQueueRoute, located, map]);
 
   useEffect(() => {
     let live = true;
@@ -355,7 +365,6 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       latestDriverLocationRef.current = coordinate;
       setStableRouteOrigin(coordinate);
       setLocated(true);
-      if (!onTripRef.current) mapRef.current?.animateToRegion(initialRegion, 500);
       await updateSupabaseLocation(latitude, longitude);
     })().catch(error => console.warn('Initial location unavailable', error));
     return () => { live = false; };
@@ -364,7 +373,8 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   // --- Helpers ---
 
   const smoothHeading = (nextHeading: number | null | undefined) => {
-    const normalized = typeof nextHeading === 'number' && nextHeading >= 0 ? nextHeading : smoothedHeadingRef.current;
+    const normalized = typeof nextHeading === 'number' && nextHeading >= 0 && nextHeading < 360
+      ? nextHeading : smoothedHeadingRef.current;
     let delta = normalized - smoothedHeadingRef.current;
     if (delta > 180) delta -= 360;
     if (delta < -180) delta += 360;
@@ -382,9 +392,6 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   const maybeUpdateDriverMarker = (coordinate: Coordinate, now: number) => {
     if (now - lastDriverMarkerUpdateRef.current < DRIVER_MARKER_UPDATE_INTERVAL_MS) return;
     lastDriverMarkerUpdateRef.current = now;
-    if (collectorMarkerRef.current?.animateMarkerToCoordinate) {
-      collectorMarkerRef.current.animateMarkerToCoordinate(coordinate, DRIVER_MARKER_UPDATE_INTERVAL_MS);
-    }
     setDriverLocation(coordinate);
     setRegion((prev: typeof region) => ({ ...prev, ...coordinate }));
   };
@@ -417,14 +424,23 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
 
   const isReturningFromBackground = useCollectorTracking({
     collectorId, jobId: activeJob?.id, state: appState, mode: navigationMode,
-    onFailure: () => showToast('GPS unavailable · Check location access'),
+    onFailure: () => {
+      arrival.clear();
+      showToast('GPS unavailable · Check location access');
+    },
     onFix: (fix, resumed) => {
       const now = Date.now();
       const age = now - fix.timestamp;
-      if (!activeJob || age > 15000 || age < -2000 || lastFix.current > fix.timestamp) return;
+      if (!activeJob || !Number.isFinite(age) || age > 15000 || age < -2000 || lastFix.current > fix.timestamp) return;
       const { latitude, longitude, accuracy, heading, speed } = fix.coords;
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+        arrival.clear();
+        return;
+      }
       const coordinate = { latitude, longitude };
       const first = !lastFix.current;
+      const previous = latestDriverLocationRef.current;
+      const moved = latitude !== previous.latitude || longitude !== previous.longitude;
       lastFix.current = fix.timestamp;
       latestDriverLocationRef.current = coordinate;
       if (first) {
@@ -432,31 +448,24 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         setLocated(true);
         setPermission(true);
       }
-      const bearing = smoothHeading(heading);
-      maybeUpdateDriverMarker(coordinate, now);
+      const stationary = speed == null || speed < 1;
+      const bearing = smoothHeading(stationary ? null : heading);
+      if (first || latitude !== driverLocation.latitude || longitude !== driverLocation.longitude) {
+        maybeUpdateDriverMarker(coordinate, now);
+      }
       if (resumed) lastSupabaseSyncRef.current = 0;
       maybeSyncCollectorLocation(coordinate, now);
       if (appState !== 'driving') return;
-      const distance = getHaversineDistance(latitude, longitude, activeJob.latitude, activeJob.longitude);
-      const arrival = arrivalSignal(distance, accuracy, age, speed);
-      if (arrival === 'arrived') {
-        handleArrived();
-        return;
-      }
-      if (resumed || arrival !== lastArrivalSignal.current) {
-        lastArrivalSignal.current = arrival;
-        if (arrival === 'uncertain') showToast('Weak GPS · Confirm arrival manually');
-        else if (arrival === 'near') showToast('Near pickup · Check the address');
-      }
+      arrival.record(fix);
       if (navigationMode === 'external') {
-        if (resumed) mapRef.current?.animateCamera({ center: coordinate, zoom: 16, pitch: 0 });
+        if (resumed) map?.animateCamera({ center: coordinate, zoom: 16, pitch: 0 });
         return;
       }
       if (accuracy == null || accuracy <= 0 || accuracy > 35) return;
       maybeRefreshRouteOrigin(coordinate, now);
-      if (followCamera.current && now - lastCameraUpdateRef.current >= CAMERA_UPDATE_INTERVAL_MS) {
+      if (following && (moved || resumed || !stationary) && now - lastCameraUpdateRef.current >= CAMERA_UPDATE_INTERVAL_MS) {
         lastCameraUpdateRef.current = now;
-        mapRef.current?.animateCamera({
+        map?.animateCamera({
           center: coordinate, heading: northUpRef.current ? 0 : bearing,
           pitch: DRIVING_VIEW_CONFIG.pitch, zoom: DRIVING_VIEW_CONFIG.zoom, altitude: DRIVING_VIEW_CONFIG.altitude,
         }, { duration: CAMERA_UPDATE_INTERVAL_MS });
@@ -478,6 +487,17 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     lastTurnDistanceRef.current = next.turnMeters;
     lastTurnDistanceUpdateRef.current = now;
     const step = steps[next.index];
+    if (previous === null) {
+      const course = stepBearing(step);
+      if (course != null) {
+        smoothedHeadingRef.current = course;
+        setHeading(course);
+        // A bearing-only animation can cancel the initial flight to the pickup city.
+        if (guiding && following && !northUpRef.current) {
+          map?.animateCamera({ ...DRIVING_VIEW_CONFIG, center: coordinate, heading: course }, { duration: 400 });
+        }
+      }
+    }
     setNextTurn({
       instruction: stripHtml(step.html_instructions),
       distance: next.turnMeters >= 1000 ? (next.turnMeters / 1000).toFixed(1) + ' km' : next.turnMeters + ' m',
@@ -540,7 +560,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       setDriverLocation(freshCoordinate);
       setStableRouteOrigin(freshCoordinate);
       setRegion(freshRegion);
-      if (mapRef.current) mapRef.current.animateToRegion(freshRegion, 1000);
+      if (map) map.animateToRegion(freshRegion, 1000);
 
       // Final sync before searching to ensure database is up to date
       await withPickupTimeout(updateSupabaseLocation(freshRegion.latitude, freshRegion.longitude));
@@ -650,13 +670,12 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     else addJobsToQueue([job]);
   };
 
-  const handleAddAllFromList = () => {
-    setPreviewQueue(true);
-    const added = addJobsToQueue(listedJobs);
+  const previewSelection = (queue: Job[]) => {
     setNearbyChoices([]);
     setShowContributorListModal(false);
-    const queue = [...activeQueue, ...added];
-    if (!activeJob && queue.length > 0) setActiveJob(queue[0]);
+    setPreviewQueue(queue.length > 0);
+    setActiveJob(queue[0] ?? null);
+    setRouteInfo(null);
   };
 
   /** Deselect the current contributor but keep the search results and route queue. */
@@ -746,12 +765,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       lastTurnDistanceRef.current = null;
       lastTurnDistanceUpdateRef.current = 0;
       setStableRouteOrigin(latestDriverLocationRef.current);
-      setNextTurn({
-        instruction: 'Ready to start',
-        subInstruction: 'Head towards pickup',
-        distance: '0 m',
-        icon: 'navigation',
-      });
+      setNextTurn(awaitingDirections);
       arrivalLock.current = false;
       setActiveJob(job);
       setShowFullQueueRoute(overview);
@@ -811,6 +825,8 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     openingMaps.current = true;
     const destination = activeJob.latitude + ',' + activeJob.longitude;
     try {
+      await saveBeforeHandoff('external');
+      if (currentRoute.current !== routeIdentity) return;
       try {
         await Linking.openURL('google.navigation:q=' + destination + '&mode=d');
       } catch {
@@ -821,11 +837,11 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       setShowFullQueueRoute(false);
       setNavigationMode('external');
       setAppState('driving');
-      mapRef.current?.animateCamera({ center: latestDriverLocationRef.current, pitch: 0, heading: 0, zoom: 16 });
     } catch {
-      Alert.alert('Maps unavailable', 'Continue with in-app navigation?', [
-        { text: 'Cancel' }, { text: 'Use In-App Map', onPress: startInternal },
-      ]);
+      if (currentRoute.current !== routeIdentity) return;
+      // Both launch attempts failed. Keep the assigned trip available in-app.
+      startInternal();
+      showToast('Maps unavailable · Using in-app map');
     } finally {
       openingMaps.current = false;
     }
@@ -836,8 +852,9 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       northUpRef.current = !northUpRef.current;
       setNorthUp(northUpRef.current);
     }
-    followCamera.current = true;
-    mapRef.current?.animateCamera({
+    setFollowing(true);
+    if (!located) return;
+    map?.animateCamera({
       center: latestDriverLocationRef.current,
       heading: northUpRef.current ? 0 : smoothedHeadingRef.current,
       pitch: DRIVING_VIEW_CONFIG.pitch,
@@ -845,6 +862,18 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       altitude: DRIVING_VIEW_CONFIG.altitude,
     }, { duration: 500 });
   };
+
+  // Reacquire the driver when a saved trip opens, even before the car moves.
+  useEffect(() => {
+    if (appState !== 'driving' || !located || !map) return;
+    setFollowing(true);
+    map.setCamera({
+      center: latestDriverLocationRef.current,
+      ...(navigationMode === 'internal' ? {
+        ...DRIVING_VIEW_CONFIG, heading: northUpRef.current ? 0 : smoothedHeadingRef.current,
+      } : { pitch: 0, heading: 0, zoom: 16 }),
+    });
+  }, [appState, navigationMode, located, focusId, map]);
 
   const startInternal = () => {
     if (currentRoute.current !== routeIdentity) return;
@@ -854,8 +883,8 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     setNavigationMode('internal');
     setAppState('driving');
     if (routeStepsRef.current.length) checkProgress(latestDriverLocationRef.current);
-    else setNextTurn({ instruction: 'Follow map route', distance: '—', subInstruction: 'Waiting for directions', icon: 'navigation' });
-    recenter();
+    else setNextTurn(awaitingDirections);
+    setFollowing(true);
   };
 
   const handleStartRide = () => {
@@ -867,7 +896,11 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   };
 
   function handleArrived() {
-    if (!activeJob || hasPendingWeightConfirmation || arrivalLock.current || appState === 'arrived') return;
+    if (!activeJob || hasPendingWeightConfirmation || arrivalLock.current || currentRoute.current !== routeIdentity) return;
+    if (appState !== 'driving' || !arrival.canConfirm()) {
+      showToast(appState !== 'driving' ? 'Start navigation first' : 'Check GPS and move closer to the pickup');
+      return;
+    }
     arrivalLock.current = true;
     setOverviewOpen(false);
     setAppState('arrived');
@@ -990,7 +1023,8 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     if (next.some(leg => !leg.id || !Number.isFinite(leg.duration) || !Number.isFinite(leg.distance))) return;
     setRouteFailed(false);
     setRouteInfo({ distance: next[0].distance, duration: next[0].duration });
-    routeStepsRef.current = directions[0].steps ?? [];
+    const steps = directions[0].steps;
+    routeStepsRef.current = Array.isArray(steps) ? steps.filter(validStep) : [];
     currentStepIndexRef.current = 0;
     lastTurnDistanceRef.current = null;
     if (appState === 'driving' && navigationMode === 'internal') checkProgress(latestDriverLocationRef.current);
@@ -1001,12 +1035,12 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   };
 
   const focusRoute = (job?: Job) => {
-    followCamera.current = false;
+    setFollowing(false);
     setOverviewOpen(false);
     if (job) {
-      mapRef.current?.animateCamera({ center: { latitude: job.latitude, longitude: job.longitude }, heading: 0, pitch: 0, zoom: 17 });
+      map?.animateCamera({ center: { latitude: job.latitude, longitude: job.longitude }, heading: 0, pitch: 0, zoom: 17 });
     } else {
-      mapRef.current?.fitToCoordinates([latestDriverLocationRef.current, ...activeQueue.map(({ latitude, longitude }) => ({ latitude, longitude }))],
+      map?.fitToCoordinates([latestDriverLocationRef.current, ...activeQueue.map(({ latitude, longitude }) => ({ latitude, longitude }))],
         { animated: true, edgePadding: { top: 100, right: 110, bottom: appState === 'driving' ? (navigationMode === 'external' ? 300 : 180) : 50, left: 50 } });
     }
   };
@@ -1022,8 +1056,8 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top']}>
       <CollectorMapLayer
-        mapRef={mapRef}
-        collectorMarkerRef={collectorMarkerRef}
+        onReady={setMap}
+        bottomInset={insets.bottom}
         colors={colors}
         height={height}
         arrivalHeight={arrivalHeight}
@@ -1047,14 +1081,14 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         onMarkerPress={handleMarkerPress}
         onRouteReady={handleRouteReady}
         onRouteMetricsReady={handleRouteMetricsReady}
-        onPan={() => { followCamera.current = false; }}
+        onPan={() => setFollowing(false)}
         retry={routeRetry}
         onRouteError={onRouteError}
       />
 
       {!located && onTrip && (
         <TouchableOpacity
-          style={{ position: 'absolute', top: insets.top + 12, left: 16, backgroundColor: '#334155', borderRadius: 16, padding: 12 }}
+          style={{ position: 'absolute', top: insets.top + (guiding ? 168 : 12), left: 16, backgroundColor: '#334155', borderRadius: 16, padding: 12 }}
           onPress={() => setLocationAttempt(value => value + 1)}
         >
           <Text style={{ color: '#FFF' }}>Waiting for GPS · Retry</Text>
@@ -1136,19 +1170,20 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         onClose={() => { setNearbyChoices([]); setShowContributorListModal(false); }}
         onSelectContributor={handleSelectContributor}
         onToggleQueue={handleToggleQueueFromList}
-        onAddAll={handleAddAllFromList}
+        onDone={() => previewSelection(activeQueue)}
+        onAddAll={() => previewSelection([...activeQueue, ...addJobsToQueue(listedJobs)])}
       />
 
       {/* Top Right Utility Buttons */}
-      <View style={[styles.topRightButtons, { top: (appState === 'driving' && navigationMode === 'internal' ? 252 : 60) + insets.top }]}>
+      <View style={[styles.topRightButtons, guiding ? { bottom: insets.bottom + 240, right: 14 } : { top: 60 + insets.top }]}>
         {appState !== 'driving' && (
           <>
             <TouchableOpacity style={styles.floatingCircleBtn} onPress={handleMapTypeToggle}>
               <Ionicons name="layers" size={24} color="#333" />
             </TouchableOpacity>
             <TouchableOpacity style={styles.floatingCircleBtn} onPress={() => {
-              if (mapRef.current) {
-                mapRef.current.animateToRegion(region, 500);
+              if (map) {
+                map.animateToRegion(region, 500);
               }
             }}>
               <Ionicons name="navigate" size={24} color="#333" />
@@ -1156,7 +1191,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
           </>
         )}
 
-        {(appState === 'driving' || appState === 'arrived') && !hasPendingWeightConfirmation && (
+        {!guiding && (appState === 'driving' || appState === 'arrived') && !hasPendingWeightConfirmation && (
           <TouchableOpacity accessibilityLabel="Route overview" style={styles.floatingCircleBtn} onPress={() => setOverviewOpen(true)}>
             <Ionicons name="list" size={26} color="#333" />
           </TouchableOpacity>
@@ -1178,14 +1213,15 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
           )}
 
           <TouchableOpacity
-            style={styles.floatingCircleBtn}
+            accessibilityLabel="EcoBot"
+            style={[styles.floatingCircleBtn, guiding && { width: 50, height: 50, backgroundColor: '#0D1B2B' }]}
             onPress={() => {
               setShowSafetyTooltip(false);
               setInitialEcoBotMsg(undefined);
               setIsEcoBotOpen(true);
             }}
           >
-            <Text style={{ fontSize: 24 }}>🤖</Text>
+            {guiding ? <Ionicons name="sparkles" size={24} color="#81E6AE" /> : <Text style={{ fontSize: 24 }}>🤖</Text>}
           </TouchableOpacity>
         </View>
       </View>
@@ -1226,7 +1262,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
           onHeight={setPreviewHeight}
           colors={colors}
           isDark={isDark}
-          bottom={120 + insets.bottom}
+          bottom={previewBottom}
           activeJob={activeJob}
           activeQueue={activeQueue}
           routeInfo={routeInfo}
@@ -1250,11 +1286,12 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       )}
       {appState === 'request_received' && !activeJob && !showContributorListModal && (
         <View
+          onLayout={event => setPreviewHeight(event.nativeEvent.layout.height)}
           style={{
             position: 'absolute',
             left: 16,
             right: 16,
-            bottom: 120 + insets.bottom,
+            bottom: previewBottom,
             flexDirection: 'row',
             gap: 10,
             padding: 10,
@@ -1288,7 +1325,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
           pointerEvents="none"
           style={{
             position: 'absolute',
-            top: insets.top + 12,
+            top: insets.top + (guiding ? 166 : 12),
             alignSelf: 'center',
             paddingHorizontal: 16,
             paddingVertical: 10,
@@ -1325,6 +1362,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
           bottomInset={insets.bottom}
           colors={colors}
           isReturningFromBackground={isReturningFromBackground}
+          arrival={arrival}
           onArrived={handleArrived}
           address={activeJob ? pickupAddress(activeJob) : ''}
           progress={progress}
@@ -1332,13 +1370,20 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
           onOpenMaps={openMapsNavigation}
         />
       )}
-      {appState === 'driving' && navigationMode === 'internal' && (
+      {guiding && (
         <InternalDrivingOverlay
           topInset={insets.top}
           bottomInset={insets.bottom}
-          colors={colors}
-          isDark={isDark}
-          nextTurn={nextTurn}
+          arrival={arrival}
+          following={following}
+          green={algorithmMode === 'green'}
+          address={activeJob ? pickupAddress(activeJob) : ''}
+          onOverview={() => setOverviewOpen(true)}
+          onExit={() => Alert.alert('Exit guidance?', 'This pickup will stay assigned to you.', [
+            { text: 'Keep driving', style: 'cancel' },
+            { text: 'Exit', onPress: () => setAppState('navigating') },
+          ])}
+          nextTurn={routeFailed ? { ...awaitingDirections, instruction: 'Route unavailable', subInstruction: 'Retry to update directions' } : nextTurn}
           nextStepInstruction={routeStepsRef.current.length > currentStepIndexRef.current + 1
             ? stripHtml(routeStepsRef.current[currentStepIndexRef.current + 1].html_instructions || 'Arrive')
             : undefined}
@@ -1419,7 +1464,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         }}
         onTrack={() => {
           setIsEcoBotOpen(false);
-          if (mapRef.current) mapRef.current.animateToRegion(region, 500);
+          if (map) map.animateToRegion(region, 500);
         }}
         onOptimizeRoute={(mode) => {
           setIsEcoBotOpen(false);
@@ -1429,9 +1474,8 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         }}
         onMarkArrived={() => {
           setIsEcoBotOpen(false);
-          if (appState === 'driving' || appState === 'navigating') {
-            handleArrived();
-          }
+          if (appState === 'driving') handleArrived();
+          else showToast(appState === 'arrived' ? 'Already at pickup' : 'Start navigation first');
         }}
       />
     </SafeAreaView>

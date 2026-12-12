@@ -6,7 +6,7 @@ export const stripHtml = (html: string) => html
   .replace(/\s+/g, ' ').trim();
 
 export const getIconForManeuver = (maneuver: string | undefined): NextTurn['icon'] => {
-  if (!maneuver) return "arrow-up";
+  if (!maneuver || typeof maneuver !== 'string') return "arrow-up";
   if (maneuver.includes("uturn")) return maneuver.includes('right') ? 'arrow-u-right-top' : 'arrow-u-left-top';
   if (maneuver.includes("roundabout")) return maneuver.includes('left') ? 'rotate-left' : 'rotate-right';
   if (maneuver.includes("left")) return "arrow-left-top";

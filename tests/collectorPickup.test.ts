@@ -1,7 +1,7 @@
-import { arrivalSignal, drivingProgress } from '../domain/collector/driving.ts';
+import { arrivalSignal, drivingProgress, stepBearing, validStep } from '../domain/collector/driving.ts';
 import { getIconForManeuver, stripHtml } from '../hooks/collector/collectorNavigationHelpers.ts';
 import assert from 'node:assert/strict';
-import { checkQueueOwnership, orderedStops, remainingTrip, isRoutingTestStop, parsePickupWeight, pickupAddress, pickupName, readPickupRoute, restoreOrder, routeSelection, stopProgress } from '../domain/collector/pickupRoute.ts';
+import { checkQueueOwnership, orderedStops, remainingTrip, isRoutingTestStop, parsePickupWeight, pickupAddress, pickupName, readPickupRoute, restoreOrder, resumeDriving, routeSelection, stopProgress } from '../domain/collector/pickupRoute.ts';
 import { receiptPhase, reviewWeight } from '../domain/collector/weightReview.ts';
 import { withPickupTimeout } from '../services/collector/pickupTimeout.ts';
 
@@ -18,6 +18,12 @@ assert.equal(stripHtml('Head <b>north</b><div>towards A &amp; B</div>'), 'Head n
 assert.equal(getIconForManeuver('uturn-left'), 'arrow-u-left-top');
 assert.equal(getIconForManeuver('roundabout-right'), 'rotate-right');
 assert.equal(arrivalSignal(15, 6, 100, 1), 'arrived');
+assert.equal(arrivalSignal(40, 5, 15_000, 3), 'arrived');
+assert.equal(arrivalSignal(40.1, 5, 100, 0), 'near');
+assert.equal(arrivalSignal(2, 5, 15_001, 0), 'uncertain');
+assert.equal(arrivalSignal(2, 5, -2001, 0), 'uncertain');
+assert.equal(arrivalSignal(2, 5, 100, NaN), 'near');
+assert.equal(arrivalSignal(NaN, 5, 100, 0), 'uncertain');
 assert.equal(arrivalSignal(15, 6, 100, 10), 'near');
 assert.equal(arrivalSignal(35, 20, 100, null), 'near');
 assert.equal(arrivalSignal(140, 5, 100, 0), 'near');
@@ -31,6 +37,12 @@ const steps = [1, 2].map(n => ({
   start_location: { lat: 0, lng: (n - 1) / 1000 }, end_location: { lat: 0, lng: n / 1000 },
 }));
 const halfway = drivingProgress(steps, 0, { latitude: 0, longitude: 0.0005 })!;
+assert.equal(validStep(steps[0]), true);
+assert.equal(stepBearing(steps[0]), 90);
+assert.equal(stepBearing({ ...steps[0], end_location: { lat: 0, lng: -1 } }), 270);
+assert.equal(stepBearing(undefined), null);
+assert.equal(validStep({ ...steps[0], end_location: { lat: NaN, lng: 0 } }), false);
+assert.equal(validStep(JSON.parse('{}')), false);
 assert.equal(halfway.turnMeters, 60);
 assert.equal(halfway.distance, 0.18);
 assert.ok(Math.abs(halfway.duration - 1.5) < 0.01);
@@ -71,6 +83,16 @@ for (const mode of ['green', 'standard']) {
   };
   const saved = readPickupRoute(JSON.stringify(route));
   assert.deepEqual(saved, route);
+  const assigned = { ...route, arrived: false, transactionId: null };
+  assert.equal(resumeDriving(readPickupRoute(JSON.stringify(assigned)), 'b', false), undefined);
+  for (const drivingMode of ['internal', 'external']) {
+    const driving = readPickupRoute(JSON.stringify({ ...assigned, drivingMode }));
+    assert.equal(resumeDriving(driving, 'b', false), drivingMode);
+    assert.equal(resumeDriving(driving, 'a', false), undefined);
+    assert.equal(resumeDriving(driving, 'b', true), undefined);
+    assert.equal(readPickupRoute(JSON.stringify({ ...route, drivingMode }))?.drivingMode, undefined);
+  }
+  assert.equal(readPickupRoute(JSON.stringify({ ...assigned, drivingMode: 'unknown' }))?.drivingMode, undefined);
   const note = { ...route, issue: 'absent' };
   assert.deepEqual(readPickupRoute(JSON.stringify(note)), note);
   assert.deepEqual(readPickupRoute(JSON.stringify({ ...route, issue: 'invalid' })), route);

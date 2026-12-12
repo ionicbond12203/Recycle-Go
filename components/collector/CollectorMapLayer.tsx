@@ -2,7 +2,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React from 'react';
 import { Text, View } from 'react-native';
-import MapView, { MapMarker, Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
+import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import type { ThemeColors } from '../../constants/Colors';
 import GuardedDirectionsPolyline from '../maps/GuardedDirectionsPolyline';
 import type { RouteMetrics } from '../../lib/algorithms';
@@ -11,6 +11,20 @@ import { selectPaidRouteStops } from '../../lib/routeCostPolicy';
 import type { CollectorAppState, Job, MapType } from '../../types';
 import type { AlgorithmMode, Coordinate, DirectionsLeg, NavigationMode } from '../../types/collector';
 import { collectorHomeStyles as styles } from './collectorHomeStyles';
+
+const guidanceStyle = [
+  { elementType: 'geometry', stylers: [{ color: '#203651' }] },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#d4e3f6' }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: '#16263e' }] },
+  { featureType: 'poi', elementType: 'labels', stylers: [{ visibility: 'off' }] },
+  { featureType: 'transit', stylers: [{ visibility: 'off' }] },
+  { featureType: 'poi.park', elementType: 'geometry', stylers: [{ color: '#194449' }] },
+  { featureType: 'road', elementType: 'geometry.fill', stylers: [{ color: '#47658a' }] },
+  { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: '#182d48' }] },
+  { featureType: 'road.arterial', elementType: 'geometry.fill', stylers: [{ color: '#5a78a1' }] },
+  { featureType: 'road.highway', elementType: 'geometry.fill', stylers: [{ color: '#897553' }] },
+  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#102239' }] },
+];
 
 function StopMarker({ job, index, selected, current, onPress }: {
   job: Job; index: number; selected?: boolean; current?: boolean; onPress?: () => void;
@@ -35,8 +49,8 @@ function StopMarker({ job, index, selected, current, onPress }: {
 }
 
 interface CollectorMapLayerProps {
-  mapRef: React.RefObject<MapView | null>;
-  collectorMarkerRef: React.RefObject<MapMarker | null>;
+  onReady: (map: MapView) => void;
+  bottomInset: number;
   colors: ThemeColors;
   height: number;
   arrivalHeight: number;
@@ -129,8 +143,8 @@ function GreenRoutePolyline({
 }
 
 export default function CollectorMapLayer({
-  mapRef,
-  collectorMarkerRef,
+  onReady,
+  bottomInset,
   colors,
   height,
   arrivalHeight,
@@ -158,15 +172,18 @@ export default function CollectorMapLayer({
   onRouteMetricsReady,
   onRouteError,
 }: CollectorMapLayerProps) {
+  const mapRef = React.useRef<MapView>(null);
+  const [ready, setReady] = React.useState(false);
   // Center the pickup in the visible map even when restoring an arrived stop.
   const arrived = appState === 'arrived';
+  const guiding = appState === 'driving' && navigationMode === 'internal';
   const latitude = activeJob?.latitude;
   const longitude = activeJob?.longitude;
   const focusPickup = React.useCallback(() => {
-    if (arrived && latitude != null && longitude != null) {
+    if (ready && arrived && latitude != null && longitude != null) {
       mapRef.current?.animateCamera({ center: { latitude, longitude }, pitch: 0, heading: 0, zoom: 18 });
     }
-  }, [arrived, latitude, longitude, mapRef]);
+  }, [arrived, latitude, longitude, ready]);
   React.useEffect(() => { focusPickup(); }, [focusPickup, arrivalHeight]);
 
   const routeStops = React.useMemo(
@@ -192,9 +209,16 @@ export default function CollectorMapLayer({
     <MapView
       ref={mapRef}
       style={[styles.map, { bottom: arrived ? arrivalHeight : appState === 'request_received' || appState === 'navigating' ? Math.min(panelHeight, height * 0.72) : 0 }]}
-      onPanDrag={onPan}
-      onMapReady={focusPickup}
-      mapType={mapType}
+      onPanDrag={guiding ? onPan : undefined}
+      onRegionChangeStart={(_, details) => { if (guiding && details.isGesture) onPan(); }}
+      onMapReady={() => {
+        if (!mapRef.current) return;
+        setReady(true);
+        onReady(mapRef.current);
+      }}
+      mapType={guiding ? 'standard' : mapType}
+      customMapStyle={guiding ? guidanceStyle : []}
+      showsBuildings={!guiding}
       provider={PROVIDER_GOOGLE}
       initialRegion={region}
       showsUserLocation={permission && !activeJob && appState !== 'request_received'}
@@ -202,10 +226,13 @@ export default function CollectorMapLayer({
       showsMyLocationButton={false}
       // Keep the camera still when a marker is tapped so the next marker stays where it was.
       moveOnMarkerPress={false}
-      mapPadding={{ top: appState === 'driving' && navigationMode === 'internal' ? height * 0.25 : 0, bottom: 0, left: 0, right: 0 }}
+      // Android applies changed padding synchronously, before GoogleMap exists on cold restore.
+      mapPadding={ready && guiding
+        ? { top: height * 0.36, bottom: bottomInset + 92, left: 0, right: 0 }
+        : undefined}
     >
       {located && (activeJob || appState === 'request_received') && (
-        <Marker ref={collectorMarkerRef} coordinate={driverLocation} title="You" flat rotation={heading} anchor={{ x: 0.5, y: 0.5 }} zIndex={4}>
+        <Marker coordinate={driverLocation} title="You" flat rotation={heading} anchor={{ x: 0.5, y: 0.5 }} zIndex={6}>
           <View style={styles.truckIconContainer}><MaterialCommunityIcons name="navigation" size={22} color="#FFF" /></View>
         </Marker>
       )}
@@ -227,13 +254,13 @@ export default function CollectorMapLayer({
         ))}
       {(appState === 'navigating' || appState === 'driving' || appState === 'arrived') && located && activeJob && algorithmMode === 'green' && routeStops.length > 0 && (
         <GreenRoutePolyline
-          key={activeJob.id}
+          key={'green-' + activeJob.id}
           routeKey={routeKey}
           origin={routeOrigin}
           stops={routeStops}
           apiKey={googleMapsApiKey || ""}
-          strokeWidth={appState === 'driving' && navigationMode === 'internal' ? 8 : 5}
-          strokeColor="#2E7D32"
+          strokeWidth={guiding ? 8 : 5}
+          strokeColor={guiding ? '#54F6AB' : '#2E7D32'}
           onRouteReady={onRouteReady}
           onRouteMetricsReady={onRouteMetricsReady}
           onRouteError={onRouteError}
@@ -241,7 +268,7 @@ export default function CollectorMapLayer({
       )}
       {(appState === 'navigating' || appState === 'driving' || appState === 'arrived') && located && activeJob && algorithmMode === 'standard' && (
         <GuardedDirectionsPolyline
-          key={activeJob.id}
+          key={'standard-' + activeJob.id}
           retry={retry}
           origin={routeOrigin}
           destination={
@@ -255,8 +282,8 @@ export default function CollectorMapLayer({
               : undefined
           }
           apiKey={googleMapsApiKey || ""}
-          strokeWidth={appState === 'driving' && navigationMode === 'internal' ? 8 : 5}
-          strokeColor={colors.mapRoute}
+          strokeWidth={guiding ? 8 : 5}
+          strokeColor={guiding ? '#36DEFF' : colors.mapRoute}
           mode="driving"
           onReady={(result) => {
             onRouteReady(result.response.routes[0].legs ?? []);

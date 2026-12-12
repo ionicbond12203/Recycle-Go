@@ -13,6 +13,7 @@ interface ContributorListModalProps {
   availableJobs: Job[];
   activeQueue: Job[];
   onClose: () => void;
+  onDone: () => void;
   onSelectContributor: (job: Job) => void;
   onToggleQueue: (job: Job) => void;
   onAddAll: () => void;
@@ -25,6 +26,7 @@ export default function ContributorListModal({
   availableJobs,
   activeQueue,
   onClose,
+  onDone,
   onSelectContributor,
   onToggleQueue,
   onAddAll,
@@ -113,24 +115,25 @@ export default function ContributorListModal({
             }}
           />
 
-          {availableJobs.length > 0 && (
-            <TouchableOpacity
-              onPress={unqueuedCount > 0 ? onAddAll : onClose}
-              style={{
-                marginHorizontal: 20,
-                marginTop: 8,
-                marginBottom: 20,
-                paddingVertical: 14,
-                borderRadius: 14,
-                alignItems: 'center',
-                backgroundColor: colors.primary,
-              }}
-            >
-              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>
-                {unqueuedCount > 0 ? `Add all to route (${unqueuedCount})` : 'Done'}
-              </Text>
-            </TouchableOpacity>
-          )}
+          <View style={{ flexDirection: 'row', gap: 10, marginHorizontal: 20, marginTop: 8, marginBottom: 20 }}>
+            {unqueuedCount > 0 && (
+              <TouchableOpacity
+                onPress={onAddAll}
+                style={{ flex: 2, paddingVertical: 14, borderRadius: 14, alignItems: 'center',
+                  borderWidth: 1, borderColor: colors.primary, backgroundColor: queuedIds.size ? colors.card : colors.primary }}
+              >
+                <Text style={{ color: queuedIds.size ? colors.primary : '#fff', fontWeight: '800', fontSize: 15 }}>
+                  Add all to route ({unqueuedCount})
+                </Text>
+              </TouchableOpacity>
+            )}
+            {queuedIds.size > 0 && (
+              <TouchableOpacity onPress={onDone}
+                style={{ flex: 1, paddingVertical: 14, borderRadius: 14, alignItems: 'center', backgroundColor: colors.primary }}>
+                <Text style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>Done</Text>
+              </TouchableOpacity>
+            )}
+          </View>
         </View>
       </View>
     </Modal>

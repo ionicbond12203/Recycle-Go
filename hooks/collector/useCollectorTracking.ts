@@ -33,13 +33,14 @@ export function useCollectorTracking({ collectorId, jobId, state, mode, onFix, o
     let live = true;
     let sequence = 0;
     let watcher: Location.LocationSubscription | undefined;
-    const internal = state === 'driving' && mode === 'internal';
+    const driving = state === 'driving';
     const external = state === 'driving' && mode === 'external';
     const fail = () => { if (live) callbacks.current.onFailure(); };
     // Foreground updates are still needed after returning from an external app.
     void Location.watchPositionAsync(
-      { accuracy: Location.Accuracy.High, distanceInterval: internal ? 5 : 10 },
-      fix => { if (live) callbacks.current.onFix(fix, false); }, fail,
+      // A stopped driver needs fresh fixes too, including after the speed drops.
+      { accuracy: Location.Accuracy.High, distanceInterval: driving ? 0 : 10, timeInterval: 2000 },
+      fix => { if (live && AppState.currentState === 'active') callbacks.current.onFix(fix, false); }, fail,
     ).then(sub => {
       if (live) watcher = sub;
       else sub.remove();
@@ -50,7 +51,7 @@ export function useCollectorTracking({ collectorId, jobId, state, mode, onFix, o
       setBackgroundCollectorId(collectorId);
       await startBackgroundLocationTracking();
     });
-    const listener = external && AppState.addEventListener('change', next => {
+    const listener = driving && AppState.addEventListener('change', next => {
       const token = ++sequence;
       if (next !== 'active') return;
       setResuming(true);

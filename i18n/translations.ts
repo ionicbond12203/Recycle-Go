@@ -399,7 +399,7 @@ export const translations = {
                 track: "Opening pickup tracking so you can follow the collector status.",
                 fastRoute: "Fast route selected. I will optimize the pickup sequence for speed.",
                 greenRoute: "Green route selected. I will optimize the route for lower travel impact.",
-                arrived: "Marking you as arrived. Continue with collection and weight verification."
+                arrived: "Checking your GPS position before confirming arrival at the pickup."
             },
             suggestions: {
                 recyclePizza: "Can I recycle pizza boxes?",
@@ -582,7 +582,7 @@ export const translations = {
                 track: "正在打开回收追踪，你可以查看回收员状态。",
                 fastRoute: "已选择最快路线。我会按速度优化回收顺序。",
                 greenRoute: "已选择绿色路线。我会优化路线以降低出行影响。",
-                arrived: "正在标记为已到达。请继续回收并进行重量验证。"
+                arrived: "正在核对 GPS 位置，靠近回收地点后才能确认到达。"
             },
             suggestions: {
                 recyclePizza: "披萨盒可以回收吗？",
@@ -998,7 +998,7 @@ export const translations = {
                 track: "Membuka penjejakan kutipan supaya anda boleh melihat status pengutip.",
                 fastRoute: "Laluan pantas dipilih. Saya akan optimumkan urutan kutipan untuk kelajuan.",
                 greenRoute: "Laluan hijau dipilih. Saya akan optimumkan laluan untuk kesan perjalanan yang lebih rendah.",
-                arrived: "Menandakan anda telah tiba. Teruskan kutipan dan pengesahan berat."
+                arrived: "Menyemak lokasi GPS anda sebelum mengesahkan ketibaan di lokasi kutipan."
             },
             suggestions: {
                 recyclePizza: "Bolehkah kotak pizza dikitar semula?",

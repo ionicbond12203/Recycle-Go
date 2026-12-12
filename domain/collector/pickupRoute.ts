@@ -1,6 +1,6 @@
 import type { RouteMetrics } from '../../lib/algorithms';
 import type { Job } from '../../types';
-import type { AlgorithmMode } from '../../types/collector';
+import type { AlgorithmMode, NavigationMode } from '../../types/collector';
 
 // Reserved by seed_test_contributors.mjs for routing tests without Auth accounts.
 export function isRoutingTestStop(id: string) {
@@ -30,6 +30,7 @@ export interface PickupRoute {
   currentId: string | null;
   transactionId: string | null;
   arrived: boolean;
+  drivingMode?: NavigationMode;
   completed: number;
   total: number;
   mode: AlgorithmMode;
@@ -48,6 +49,9 @@ export function readPickupRoute(raw: string | null): PickupRoute | null {
     if (route.currentId !== null && !route.ids.includes(route.currentId)) return null;
     if (route.transactionId !== null && typeof route.transactionId !== 'string') return null;
     if (typeof route.arrived !== 'boolean' || typeof route.overview !== 'boolean') return null;
+    if (!route.currentId || route.arrived || (route.drivingMode !== 'internal' && route.drivingMode !== 'external')) {
+      delete route.drivingMode;
+    }
     if (!route.currentId || (route.issue !== 'absent' && route.issue !== 'unreachable')) delete route.issue;
     if (!Array.isArray(route.history) || !route.history.every((label: unknown) => typeof label === 'string')) delete route.history;
     if (!Array.isArray(route.legs) || !route.legs.every((leg: StoredLeg) =>
@@ -61,6 +65,10 @@ export function readPickupRoute(raw: string | null): PickupRoute | null {
   } catch {
     return null;
   }
+}
+
+export function resumeDriving(saved: PickupRoute | null, assignedId: string, arrived: boolean) {
+  return !arrived && saved?.currentId === assignedId ? saved.drivingMode : undefined;
 }
 
 // A marker selection is a preview. Only explicitly queued stops are routed.

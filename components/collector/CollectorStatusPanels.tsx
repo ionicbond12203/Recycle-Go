@@ -11,6 +11,7 @@ interface TripInProgressPanelProps {
   bottomInset: number;
   colors: ThemeColors;
   isReturningFromBackground: boolean;
+  arrival: { enabled: boolean; hint: string };
   onArrived: () => void;
   onInternal: () => void;
   progress: { current: number; total: number };
@@ -22,6 +23,7 @@ export function TripInProgressPanel({
   bottomInset,
   colors,
   isReturningFromBackground,
+  arrival,
   onArrived,
   onOpenMaps,
   onInternal,
@@ -44,8 +46,9 @@ export function TripInProgressPanel({
           <Text style={styles.reopenMapsText}>In-app map</Text>
         </TouchableOpacity>
       </View>
-      <TouchableOpacity style={styles.arrivedButtonLarge} onPress={onArrived}>
-        <Text style={styles.buttonText}>I Have Arrived</Text>
+      <TouchableOpacity accessibilityRole="button" disabled={!arrival.enabled}
+        style={[styles.arrivedButtonLarge, { backgroundColor: arrival.enabled ? colors.primary : '#475569' }]} onPress={onArrived}>
+        <Text style={styles.buttonText}>{arrival.enabled ? 'I Have Arrived' : arrival.hint}</Text>
       </TouchableOpacity>
     </View>
   );

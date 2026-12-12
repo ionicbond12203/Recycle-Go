@@ -1,6 +1,7 @@
 import { FontAwesome, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { useKeepAwake } from 'expo-keep-awake';
 import React from 'react';
-import { Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import type { ThemeColors } from '../../constants/Colors';
 import type { RouteMetrics } from '../../lib/algorithms';
 import type { Job } from '../../types';
@@ -132,74 +133,113 @@ export function NavigationOverviewPanel({
 interface InternalDrivingOverlayProps {
   topInset: number;
   bottomInset: number;
-  colors: ThemeColors;
-  isDark: boolean;
+  arrival: { enabled: boolean; hint: string };
+  following: boolean;
+  green: boolean;
+  address: string;
   nextTurn: NextTurn;
   nextStepInstruction?: string;
   routeInfo: RouteInfo | null;
   northUp: boolean;
   onCompass: () => void;
   onRecenter: () => void;
+  onOverview: () => void;
   onArrived: () => void;
+  onExit: () => void;
 }
 
 export function InternalDrivingOverlay({
-  topInset,
-  bottomInset,
-  colors,
-  isDark,
-  nextTurn,
-  nextStepInstruction,
-  routeInfo,
-  northUp,
-  onCompass,
-  onRecenter,
-  onArrived,
+  topInset, bottomInset, arrival, following, green, address, nextTurn, nextStepInstruction,
+  routeInfo, northUp, onCompass, onRecenter, onOverview, onArrived, onExit,
 }: InternalDrivingOverlayProps) {
+  useKeepAwake();
   const eta = routeInfo && new Date(Date.now() + 60000 * routeInfo.duration)
     .toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const distance = routeInfo && (routeInfo.distance < 1
+    ? Math.round(routeInfo.distance * 1000) + ' m' : routeInfo.distance.toFixed(1) + ' km');
   return (
     <>
-      <View style={[styles.topNavContainer, { paddingTop: topInset }]}>
-        <View style={styles.greenBanner}>
-          <View style={styles.bannerMainContent}>
-            <MaterialCommunityIcons name={nextTurn.icon} size={36} color="#fff" style={{ marginRight: 15 }} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.instructionMain} numberOfLines={2}>{nextTurn.instruction}</Text>
-              <Text style={styles.instructionSub} numberOfLines={1}>{nextTurn.distance} • {nextTurn.subInstruction}</Text>
-            </View>
-          </View>
-          {nextStepInstruction && (
-            <View style={styles.thenBanner}><Text numberOfLines={1} style={styles.thenText}>Next · {nextStepInstruction}</Text></View>
-          )}
-        </View>
-      </View>
-      <View style={[styles.floatingRightButtons, { top: topInset + 180 }]}>
-        <TouchableOpacity accessibilityLabel={northUp ? 'Follow heading' : 'Point north'} style={styles.floatingCircleBtn} onPress={onCompass}><MaterialCommunityIcons name={northUp ? 'compass' : 'compass-outline'} size={26} color="#333" /></TouchableOpacity>
-      </View>
-      <View style={[styles.recenterButtonPos, { bottom: 160 + bottomInset }]}>
-        <TouchableOpacity style={styles.recenterButton} onPress={onRecenter}>
-          <MaterialCommunityIcons name="navigation-variant" size={20} color="#1A73E8" />
-          <Text style={styles.recenterText}>Re-center</Text>
-        </TouchableOpacity>
-      </View>
-      <View style={[styles.bottomSheetNav, {
-        paddingBottom: bottomInset + 10,
-        backgroundColor: isDark ? '#1E201E' : '#FFF',
-        borderColor: colors.border,
-        borderWidth: isDark ? 1 : 0,
-      }]}>
-        <View style={[styles.bottomSheetContent, { flex: 1, alignItems: 'flex-start', justifyContent: 'center' }]}>
-          <View style={styles.bottomStats}>
-            <Text style={[styles.bottomTimeBig, { color: colors.primary }]}>{routeInfo ? Math.ceil(routeInfo.duration) + ' min' : '—'}</Text>
-            <Text style={[styles.bottomTimeSmall, { fontSize: 12, textAlign: 'center', color: colors.textSecondary }]}>{routeInfo ? routeInfo.distance.toFixed(1) + ' km · ETA ' + eta : 'Awaiting route'}</Text>
+      <View pointerEvents="none" style={[nav.banner, { top: topInset + 8 }]}>
+        <View style={nav.row}>
+          <MaterialCommunityIcons name={arrival.enabled ? 'map-marker-check' : nextTurn.icon} size={42} color="#fff" />
+          <View style={{ flex: 1 }}>
+            <Text style={nav.instruction} numberOfLines={2}>{arrival.enabled ? 'Pickup nearby' : nextTurn.instruction}</Text>
+            <Text style={nav.sub} numberOfLines={2}>{arrival.enabled ? address : [nextTurn.distance, nextTurn.subInstruction].filter(Boolean).join(' ')}</Text>
           </View>
         </View>
-        <TouchableOpacity style={[styles.arrivedButtonSmall, { backgroundColor: colors.primary }]} onPress={onArrived}>
-          <MaterialCommunityIcons name="map-marker-check" size={20} color="#fff" style={{ marginRight: 6 }} />
-          <Text style={styles.arrivedButtonSmallText}>Arrived</Text>
+        {!arrival.enabled && nextTurn.distance && nextStepInstruction ? (
+          <Text numberOfLines={1} style={nav.then}>Then  ·  {nextStepInstruction}</Text>
+        ) : null}
+      </View>
+      <View style={[nav.controls, { bottom: bottomInset + 116 }]}>
+        <TouchableOpacity accessibilityLabel={northUp ? 'Follow heading' : 'Point north'} style={nav.circle} onPress={onCompass}>
+          <MaterialCommunityIcons name={northUp ? 'compass' : 'compass-outline'} size={27} color={northUp ? '#60EACA' : '#fff'} />
         </TouchableOpacity>
+        <TouchableOpacity accessibilityLabel="Route overview" style={nav.circle} onPress={onOverview}>
+          <MaterialCommunityIcons name="map-marker-path" size={26} color="#fff" />
+        </TouchableOpacity>
+      </View>
+      {!following && (
+        <TouchableOpacity style={[nav.recenter, { bottom: bottomInset + 116 }]} onPress={onRecenter}>
+          <MaterialCommunityIcons name="navigation-variant" size={22} color="#62E7FC" />
+          <Text style={nav.recenterText}>Re-center</Text>
+        </TouchableOpacity>
+      )}
+      <View style={[nav.footer, { paddingBottom: bottomInset + 8 }]}>
+        <TouchableOpacity accessibilityLabel="Exit guidance" style={nav.exit} onPress={onExit}>
+          <Ionicons name="close" size={28} color="#fff" />
+        </TouchableOpacity>
+        <View style={nav.stats}>
+          <View style={nav.timeRow}>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={nav.time}>
+              {arrival.enabled ? 'At pickup' : routeInfo ? Math.ceil(routeInfo.duration) + ' min' : '—'}
+            </Text>
+            {green && <MaterialCommunityIcons name="leaf" size={18} color="#81E6AE" />}
+          </View>
+          <Text adjustsFontSizeToFit numberOfLines={1} style={nav.eta}>
+            {arrival.enabled ? 'Confirm your arrival' : routeInfo ? distance + '  ·  ' + eta : 'Awaiting route'}
+          </Text>
+        </View>
+        <View style={nav.confirm}>
+          <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: !arrival.enabled }}
+            accessibilityHint={arrival.hint} disabled={!arrival.enabled} onPress={onArrived}
+            style={[nav.arrive, arrival.enabled && { backgroundColor: '#81E6AE' }]}>
+            <MaterialCommunityIcons name={arrival.enabled ? 'map-marker-check' : 'lock-outline'}
+              size={17} color={arrival.enabled ? '#093729' : '#BECAD9'} />
+            <Text style={[nav.arriveText, arrival.enabled && { color: '#093729' }]}>Arrive</Text>
+          </TouchableOpacity>
+          {!arrival.enabled && <Text numberOfLines={2} style={nav.hint}>{arrival.hint}</Text>}
+        </View>
       </View>
     </>
   );
 }
+
+const nav = StyleSheet.create({
+  banner: { position: 'absolute', left: 12, right: 12, backgroundColor: '#006561', borderRadius: 20,
+    elevation: 7, overflow: 'hidden' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 18, paddingVertical: 16 },
+  instruction: { color: '#fff', fontSize: 22, lineHeight: 27, fontWeight: '700' },
+  sub: { color: '#C5F4EB', fontSize: 16, fontWeight: '600', marginTop: 3 },
+  then: { backgroundColor: '#004D4B', color: '#E3FAF5', fontSize: 15, paddingHorizontal: 18, paddingVertical: 10 },
+  controls: { position: 'absolute', right: 14, gap: 12 },
+  circle: { width: 50, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: '#0D1B2B', elevation: 5 },
+  recenter: { position: 'absolute', left: 14, flexDirection: 'row', gap: 7, alignItems: 'center',
+    backgroundColor: '#0D1B2B', borderRadius: 25, paddingHorizontal: 18, height: 48, elevation: 5 },
+  recenterText: { color: '#fff', fontWeight: '700', fontSize: 15 },
+  footer: { position: 'absolute', bottom: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center',
+    borderTopLeftRadius: 22, borderTopRightRadius: 22, backgroundColor: '#0B1624',
+    paddingTop: 12, paddingHorizontal: 16, gap: 8, elevation: 10 },
+  exit: { borderColor: '#64748B', borderWidth: 1, borderRadius: 25, height: 48, width: 48,
+    alignItems: 'center', justifyContent: 'center' },
+  stats: { flex: 1, alignItems: 'center' },
+  timeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  time: { color: '#81E6AE', fontSize: 27, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  eta: { color: '#E1EAF5', fontSize: 15, fontWeight: '500', marginTop: 3 },
+  confirm: { width: 114, alignItems: 'center' },
+  arrive: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, width: '100%',
+    borderRadius: 24, backgroundColor: '#26374B', height: 46 },
+  arriveText: { color: '#BECAD9', fontSize: 16, fontWeight: '800' },
+  hint: { color: '#BDCDDE', marginTop: 4, textAlign: 'center', fontSize: 12 },
+});

@@ -23,12 +23,31 @@ export function drivingProgress(steps: RouteStep[], index: number, location: Coo
   return { index, turnMeters, distance: meters / 1000, duration: seconds / 60 };
 }
 
-// A single fresh, slow fix must place the entire accuracy radius near the pickup.
-// Ambiguous fixes leave the manual arrival control available.
+export const ARRIVAL_RADIUS_M = 45;
+export const MAX_FIX_AGE_MS = 15_000;
+
+// A fresh, slow fix must place the entire accuracy radius near the pickup.
+// 'arrived' unlocks confirmation. It never completes arrival on its own.
 export function arrivalSignal(distance: number, accuracy: number | null, ageMs: number, speed: number | null) {
-  if (distance > 150 || !Number.isFinite(distance)) return 'far';
+  if (!Number.isFinite(distance) || distance < 0) return 'uncertain';
+  if (distance > 150) return 'far';
   if (accuracy == null || !Number.isFinite(accuracy) || accuracy <= 0 || accuracy > 25
-    || !Number.isFinite(ageMs) || ageMs < -2000 || ageMs > 15000) return 'uncertain';
-  if (distance + accuracy <= 45 && (speed == null || speed <= 3)) return 'arrived';
+    || !Number.isFinite(ageMs) || ageMs < -2000 || ageMs > MAX_FIX_AGE_MS) return 'uncertain';
+  if (distance + accuracy <= ARRIVAL_RADIUS_M && (speed == null || (speed >= 0 && speed <= 3))) return 'arrived';
   return 'near';
+}
+
+export function validStep(step: RouteStep) {
+  return typeof step?.html_instructions === 'string' && Number.isFinite(step.distance?.value)
+    && step.distance.value >= 0 && Number.isFinite(step.end_location?.lat) && Number.isFinite(step.end_location?.lng);
+}
+
+// GPS course is unreliable while stopped. Face the road ahead until the car moves.
+export function stepBearing(step?: RouteStep) {
+  const start = step?.start_location;
+  if (!start || !step) return null;
+  const east = (step.end_location.lng - start.lng) * Math.cos(start.lat * Math.PI / 180);
+  const north = step.end_location.lat - start.lat;
+  if (!Number.isFinite(east) || !Number.isFinite(north) || (!east && !north)) return null;
+  return (Math.atan2(east, north) * 180 / Math.PI + 360) % 360;
 }
