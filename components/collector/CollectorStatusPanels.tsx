@@ -1,5 +1,5 @@
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { ActivityIndicator, Alert, Linking, Modal, Text, TouchableOpacity, View } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { ActivityIndicator, Modal, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { ThemeColors } from '../../constants/Colors';
@@ -48,48 +48,6 @@ export function TripInProgressPanel({
           </TouchableOpacity>
         </>
       )}
-    </View>
-  );
-}
-
-interface ArrivedPanelProps {
-  bottomInset: number;
-  colors: ThemeColors;
-  isDark: boolean;
-  phoneNumber?: string;
-  onChat: () => void;
-  onCollected: () => void;
-}
-
-export function ArrivedPanel({ bottomInset, colors, isDark, phoneNumber, onChat, onCollected }: ArrivedPanelProps) {
-  const callContributor = () => {
-    if (phoneNumber) Linking.openURL(`tel:${phoneNumber}`);
-    else Alert.alert("No Phone", "Contributor hasn't provided a number");
-  };
-
-  return (
-    <View style={[
-      styles.arrivedPanel,
-      {
-        bottom: 100 + bottomInset,
-        backgroundColor: isDark ? 'rgba(30, 32, 30, 0.98)' : 'rgba(255, 255, 255, 0.98)',
-        borderColor: colors.border,
-        borderWidth: 1,
-      },
-    ]}>
-      <Text style={[styles.arrivedTitle, { color: colors.text }]}>You have arrived</Text>
-      <Text style={[styles.arrivedSub, { color: colors.textSecondary }]}>at your Recycle-Go location</Text>
-      <View style={{ flexDirection: 'row', gap: 10, width: '100%', marginTop: 5 }}>
-        <TouchableOpacity style={[styles.contactButton, { backgroundColor: isDark ? '#2C2C2C' : '#F1F5F9' }]} onPress={callContributor}>
-          <Ionicons name="call" size={20} color={colors.text} />
-        </TouchableOpacity>
-        <TouchableOpacity style={[styles.contactButton, { backgroundColor: isDark ? '#2C2C2C' : '#F1F5F9' }]} onPress={onChat}>
-          <Ionicons name="chatbubble" size={20} color={colors.text} />
-        </TouchableOpacity>
-        <TouchableOpacity style={[styles.collectedButton, { backgroundColor: colors.primary }]} onPress={onCollected}>
-          <Text style={styles.buttonText}>Collected</Text>
-        </TouchableOpacity>
-      </View>
     </View>
   );
 }

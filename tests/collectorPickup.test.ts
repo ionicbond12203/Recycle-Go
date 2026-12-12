@@ -23,6 +23,10 @@ for (const mode of ['green', 'standard']) {
   };
   const saved = readPickupRoute(JSON.stringify(route));
   assert.deepEqual(saved, route);
+  const note = { ...route, issue: 'absent' };
+  assert.deepEqual(readPickupRoute(JSON.stringify(note)), note);
+  assert.deepEqual(readPickupRoute(JSON.stringify({ ...route, issue: 'invalid' })), route);
+  assert.equal(readPickupRoute(JSON.stringify({ ...note, currentId: null }))?.issue, undefined);
   assert.deepEqual(restoreOrder(saved!.ids, [first, second], saved!.currentId), [second, first]);
 }
 assert.deepEqual(restoreOrder(['b', 'a', 'b'], [first, second], 'a'), [first, second]);

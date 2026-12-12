@@ -14,7 +14,8 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import CollectorMapLayer from '../../components/collector/CollectorMapLayer';
 import { InternalDrivingOverlay, NavigationOverviewPanel } from '../../components/collector/CollectorNavigationPanels';
 import CollectorRequestPopup from '../../components/collector/CollectorRequestPopup';
-import { ArrivedPanel, CompletedScreen, SearchingPanel, TripInProgressPanel } from '../../components/collector/CollectorStatusPanels';
+import ArrivalPanel from '../../components/collector/ArrivalPanel';
+import { CompletedScreen, SearchingPanel, TripInProgressPanel } from '../../components/collector/CollectorStatusPanels';
 import { collectorHomeStyles as styles } from '../../components/collector/collectorHomeStyles';
 import ContributorListModal from '../../components/collector/ContributorListModal';
 import InnovationVisualizerModal from '../../components/collector/InnovationVisualizerModal';
@@ -53,7 +54,7 @@ import {
   shouldUseDistanceMatrix,
 } from '../../lib/googleApiCostGuard';
 import { shouldRefreshRoute } from '../../lib/routeRefreshPolicy';
-import { isRoutingTestStop, routeSelection, stopProgress } from '../../domain/collector/pickupRoute';
+import { type PickupIssue, isRoutingTestStop, routeSelection, stopProgress } from '../../domain/collector/pickupRoute';
 import { withPickupTimeout } from '../../services/collector/pickupTimeout';
 import { claimPickup, findNearbyCollectorJobs } from '../../services/collector/collectorJobsService';
 import { CollectorAppState, Job, MapType, Transaction } from '../../types';
@@ -132,6 +133,10 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
    */
   const [activeQueue, setActiveQueue] = useState<Job[]>([]);
   const [completedStops, setCompletedStops] = useState(0);
+  const [arrivalHeight, setArrivalHeight] = useState(0);
+  const [issue, setIssue] = useState<PickupIssue>();
+  const atPickup = useRef(false);
+  atPickup.current = appState === 'arrived';
   const [routeTotal, setRouteTotal] = useState(0);
   const [assignmentUncertain, setAssignmentUncertain] = useState(false);
   const progress = stopProgress(completedStops, activeQueue.length, routeTotal);
@@ -261,6 +266,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       ids: activeQueue.map(job => job.id),
       currentId: onTrip ? activeJob?.id ?? null : null,
       transactionId: currentTransactionId,
+      issue: onTrip ? issue : undefined,
       arrived: appState === 'arrived',
       completed: completedStops,
       total: routeTotal,
@@ -270,6 +276,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     },
     onRestore: ({ queue, job, saved, completed, total, arrived, receipt }) => {
       setAssignmentUncertain(false);
+      setIssue(job && saved?.currentId === job.id ? saved.issue : undefined);
       setActiveQueue(queue);
       setActiveJob(job);
       setAvailableJobs(job ? [] : queue);
@@ -408,7 +415,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         latestDriverLocationRef.current = { latitude: initialRegion.latitude, longitude: initialRegion.longitude };
         routeOriginRef.current = { latitude: initialRegion.latitude, longitude: initialRegion.longitude };
 
-        if (mapRef.current) {
+        if (mapRef.current && !atPickup.current) {
           mapRef.current.animateToRegion(initialRegion, 1000);
         }
 
@@ -1024,10 +1031,27 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     if (!activeJob || hasPendingWeightConfirmation) return;
     setAppState('arrived');
     stopLocationTracking();
-    if (mapRef.current) mapRef.current.animateCamera({ pitch: 0, zoom: 18, center: { latitude: activeJob.latitude, longitude: activeJob.longitude } });
   }
 
   handleArrivedRef.current = handleArrived;
+
+  const callContributor = () => {
+    const number = activeJob?.phoneNumber?.replace(/[\s()-]/g, '');
+    if (!number || !/^\+?\d+$/.test(number)) {
+      Alert.alert(t('collector.call'), t('collector.noPhone'));
+      return;
+    }
+    Linking.openURL('tel:' + number).catch(() => Alert.alert(t('collector.call'), t('collector.dialError')));
+  };
+
+  const chatWithContributor = () => {
+    if (!activeJob) return;
+    if (isRoutingTestStop(activeJob.id)) {
+      Alert.alert(t('collector.testStop'), t('collector.testContact'));
+      return;
+    }
+    setIsChatOpen(true);
+  };
 
   const handleCollected = () => {
     if (!activeJob) return;
@@ -1046,6 +1070,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   const handleFinishJob = (receipt: Transaction) => {
     if (receipt.contributor_id !== activeJob?.id || receipt.collector_id !== collectorId) return;
     const remaining = activeQueue.filter(job => job.id !== receipt.contributor_id);
+    setIssue(undefined);
     setLastTransaction(receipt);
     setCompletedStops(count => count + 1);
     setActiveQueue(remaining);
@@ -1071,6 +1096,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         collectorMarkerRef={collectorMarkerRef}
         colors={colors}
         height={height}
+        arrivalHeight={arrivalHeight}
         mapType={mapType}
         region={region}
         permission={permission}
@@ -1316,11 +1342,8 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
           algorithmMode={algorithmMode}
           ecoExplanation={t('home.ecoExplanation')}
           onShowInnovation={() => setShowInnovationModal(true)}
-          onCall={() => {
-            if (activeJob.phoneNumber) Linking.openURL(`tel:${activeJob.phoneNumber}`);
-            else Alert.alert('No Phone', "Contributor hasn't provided a number");
-          }}
-          onChat={() => setIsChatOpen(true)}
+          onCall={callContributor}
+          onChat={chatWithContributor}
           onStartRide={handleStartRide}
         />
       )}
@@ -1357,13 +1380,17 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         />
       )}
       {appState === 'arrived' && activeJob && !hasPendingWeightConfirmation && (
-        <ArrivedPanel
+        <ArrivalPanel
           bottomInset={insets.bottom}
-          colors={colors}
-          isDark={isDark}
-          phoneNumber={activeJob.phoneNumber}
-          onChat={() => setIsChatOpen(true)}
-          onCollected={handleCollected}
+          job={activeJob}
+          progress={progress}
+          issue={issue}
+          onIssue={setIssue}
+          onHeight={setArrivalHeight}
+          onCall={callContributor}
+          onChat={chatWithContributor}
+          onNavigate={handleStartRide}
+          onWeigh={handleCollected}
         />
       )}
       {appState === 'completed' && (

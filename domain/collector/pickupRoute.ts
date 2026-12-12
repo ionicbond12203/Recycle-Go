@@ -6,7 +6,10 @@ export function isRoutingTestStop(id: string) {
   return id.startsWith('00000000-0000-4000-8000-') || id.startsWith('test_algo_');
 }
 
+export type PickupIssue = 'absent' | 'unreachable';
+
 export interface PickupRoute {
+  issue?: PickupIssue;
   ids: string[];
   currentId: string | null;
   transactionId: string | null;
@@ -29,6 +32,7 @@ export function readPickupRoute(raw: string | null): PickupRoute | null {
     if (route.currentId !== null && !route.ids.includes(route.currentId)) return null;
     if (route.transactionId !== null && typeof route.transactionId !== 'string') return null;
     if (typeof route.arrived !== 'boolean' || typeof route.overview !== 'boolean') return null;
+    if (!route.currentId || (route.issue !== 'absent' && route.issue !== 'unreachable')) delete route.issue;
     const metrics = route.metrics;
     if (metrics && ![metrics.distance, metrics.duration, metrics.elevationGain, metrics.energyScore].every(Number.isFinite)) {
       route.metrics = null;

@@ -86,6 +86,7 @@ interface CollectorMapLayerProps {
   collectorMarkerRef: React.RefObject<MapMarker | null>;
   colors: ThemeColors;
   height: number;
+  arrivalHeight: number;
   mapType: MapType;
   region: Coordinate & { latitudeDelta: number; longitudeDelta: number };
   permission: boolean;
@@ -175,6 +176,7 @@ export default function CollectorMapLayer({
   collectorMarkerRef,
   colors,
   height,
+  arrivalHeight,
   mapType,
   region,
   permission,
@@ -196,6 +198,17 @@ export default function CollectorMapLayer({
   onRouteMetricsReady,
   onRouteError,
 }: CollectorMapLayerProps) {
+  // Center the pickup in the visible map even when restoring an arrived stop.
+  const arrived = appState === 'arrived';
+  const latitude = activeJob?.latitude;
+  const longitude = activeJob?.longitude;
+  const focusPickup = React.useCallback(() => {
+    if (arrived && latitude != null && longitude != null) {
+      mapRef.current?.animateCamera({ center: { latitude, longitude }, pitch: 0, heading: 0, zoom: 18 });
+    }
+  }, [arrived, latitude, longitude, mapRef]);
+  React.useEffect(() => { focusPickup(); }, [focusPickup, arrivalHeight]);
+
   const routeStops = React.useMemo(
     () => selectPaidRouteStops(appState, showFullQueueRoute, activeJob, activeQueue)
       .map((job) => ({ latitude: job.latitude, longitude: job.longitude })),
@@ -215,7 +228,8 @@ export default function CollectorMapLayer({
     <MapView
       key={activeJob ? 'map-with-route' : 'map'}
       ref={mapRef}
-      style={styles.map}
+      style={[styles.map, arrived && { bottom: arrivalHeight }]}
+      onMapReady={focusPickup}
       mapType={mapType}
       provider={PROVIDER_GOOGLE}
       initialRegion={region}
