@@ -230,7 +230,8 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     setIsWeightModalOpen,
     actualWeight,
     setActualWeight,
-    busy,
+    phase,
+    openWeightReview,
     currentTransactionId,
     restorePending,
     submitWeight,
@@ -1053,20 +1054,6 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     setIsChatOpen(true);
   };
 
-  const handleCollected = () => {
-    if (!activeJob) return;
-    if (hasPendingWeightConfirmation) {
-      setIsWeightModalOpen(true);
-      return;
-    }
-    if (isRoutingTestStop(activeJob.id)) {
-      Alert.alert(t('collector.testStop'), t('collector.testStopExplanation'));
-      return;
-    }
-    setActualWeight("");
-    setIsWeightModalOpen(true);
-  };
-
   const handleFinishJob = (receipt: Transaction) => {
     if (receipt.contributor_id !== activeJob?.id || receipt.collector_id !== collectorId) return;
     const remaining = activeQueue.filter(job => job.id !== receipt.contributor_id);
@@ -1126,20 +1113,20 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         currentUserId={collectorId}
         onSendMessage={handleSendMessage}
       />
-      <WeightVerificationModal
-        visible={isWeightModalOpen}
-        onClose={() => {
-          if (!hasPendingWeightConfirmation) {
-            setIsWeightModalOpen(false);
-          }
-        }}
-        actualWeight={actualWeight}
-        onWeightChange={setActualWeight}
-        busy={busy}
-        onSubmit={() => { if (activeJob) void submitWeight(activeJob.id); }}
-        onCancel={cancelWeightConfirmation}
-        waitingForConfirmation={!!currentTransactionId}
-      />
+      {activeJob && isWeightModalOpen && (
+        <WeightVerificationModal
+          visible
+          job={activeJob}
+          progress={progress}
+          onClose={() => { if (!hasPendingWeightConfirmation) setIsWeightModalOpen(false); }}
+          actualWeight={actualWeight}
+          onWeightChange={setActualWeight}
+          phase={phase}
+          onSubmit={() => { void submitWeight(activeJob.id); }}
+          onCancel={cancelWeightConfirmation}
+          waitingForConfirmation={!!currentTransactionId}
+        />
+      )}
 
 
       <JobDetailModal
@@ -1390,7 +1377,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
           onCall={callContributor}
           onChat={chatWithContributor}
           onNavigate={handleStartRide}
-          onWeigh={handleCollected}
+          onWeigh={openWeightReview}
         />
       )}
       {appState === 'completed' && (

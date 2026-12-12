@@ -1,10 +1,10 @@
 import { randomUUID } from 'expo-crypto';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, AppState } from 'react-native';
-import { parsePickupWeight } from '../../domain/collector/pickupRoute';
+import { AppState } from 'react-native';
+import { receiptPhase, reviewWeight, type WeightPhase } from '../../domain/collector/weightReview';
 import { supabase } from '../../lib/supabase';
 import { withPickupTimeout } from '../../services/collector/pickupTimeout';
-import { pickupErrorMessage, resolvePickupWeight, submitPickupWeight } from '../../services/collector/pickupTransactions';
+import { resolvePickupWeight, submitPickupWeight } from '../../services/collector/pickupTransactions';
 import type { Transaction } from '../../types';
 
 interface UseCollectorTransactionsOptions {
@@ -14,7 +14,9 @@ interface UseCollectorTransactionsOptions {
 export function useCollectorTransactions({ onConfirmed }: UseCollectorTransactionsOptions) {
   const [isWeightModalOpen, setIsWeightModalOpen] = useState(false);
   const [actualWeight, setActualWeight] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<WeightPhase>('editing');
+  const busy = phase === 'submitting' || phase === 'cancelling';
+  const cancellingId = useRef<string | null>(null);
   const [currentTransactionId, setCurrentTransactionId] = useState<string | null>(null);
   const [lastTransaction, setLastTransaction] = useState<Transaction | null>(null);
   const request = useRef<{ id: string; contributorId: string; weight: number } | null>(null);
@@ -26,11 +28,20 @@ export function useCollectorTransactions({ onConfirmed }: UseCollectorTransactio
     onConfirmedRef.current = onConfirmed;
   }, [onConfirmed]);
 
-  const receive = useCallback((receipt: Transaction, cancelling = false) => {
+  const openWeightReview = () => {
+    if (inFlight.current || pendingId.current) return;
+    setActualWeight('');
+    setPhase('editing');
+    setIsWeightModalOpen(true);
+  };
+
+  const receive = useCallback((receipt: Transaction, submitted?: number) => {
     if (pendingId.current !== receipt.id) return;
+    const next = receiptPhase(receipt.status, cancellingId.current === receipt.id, submitted, Number(receipt.weight_kg));
+    setPhase(next === 'close' ? 'editing' : next);
+    setIsWeightModalOpen(next !== 'close');
     if (receipt.status === 'pending') {
       setActualWeight(String(receipt.weight_kg));
-      setIsWeightModalOpen(true);
       setCurrentTransactionId(receipt.id);
       return;
     }
@@ -38,12 +49,7 @@ export function useCollectorTransactions({ onConfirmed }: UseCollectorTransactio
     request.current = null;
     setCurrentTransactionId(null);
     setActualWeight('');
-    setIsWeightModalOpen(false);
-    if (receipt.status === 'confirmed') {
-      onConfirmedRef.current(receipt);
-    } else if (!cancelling && !inFlight.current) {
-      Alert.alert('Weight not confirmed', 'Please re-weigh and submit again.');
-    }
+    if (receipt.status === 'confirmed') onConfirmedRef.current(receipt);
   }, []);
 
   const restorePending = useCallback((receipt: Transaction) => {
@@ -90,49 +96,45 @@ export function useCollectorTransactions({ onConfirmed }: UseCollectorTransactio
 
   const submitWeight = async (contributorId: string) => {
     if (inFlight.current || pendingId.current) return;
-    const weight = parsePickupWeight(actualWeight);
-    if (weight === null) {
-      Alert.alert('Invalid input', 'Please enter a valid weight in kg.');
-      return;
-    }
+    const { weight, previewOnly } = reviewWeight(actualWeight, contributorId);
+    if (weight === null || previewOnly) return;
     inFlight.current = true;
-    setBusy(true);
+    setPhase('submitting');
     try {
       if (request.current?.contributorId !== contributorId || request.current.weight !== weight) {
         request.current = { id: randomUUID(), contributorId, weight };
       }
       const receipt = await submitPickupWeight(contributorId, weight, request.current.id);
-      restorePending(receipt);
-      if (receipt.status === 'pending' && Number(receipt.weight_kg) !== weight) {
-        Alert.alert('Already submitted', 'Waiting for confirmation of ' + receipt.weight_kg + ' kg.');
-      }
-      if (receipt.status === 'rejected') Alert.alert('Request closed', 'Please enter the weight again.');
+      pendingId.current = receipt.id;
+      receive(receipt, weight);
     } catch (error) {
-      Alert.alert('Could not verify submission', pickupErrorMessage(error, 'Check your connection and retry the same weight.'));
+      setPhase(error && typeof error === 'object' && 'code' in error && error.code === 'PGRST202'
+        ? 'setupRequired' : 'submitFailed');
     } finally {
       inFlight.current = false;
-      setBusy(false);
     }
   };
 
   const cancelWeightConfirmation = async () => {
     if (inFlight.current || !pendingId.current) return;
     inFlight.current = true;
-    setBusy(true);
+    const id = pendingId.current;
+    cancellingId.current = id;
+    setPhase('cancelling');
     try {
-      receive(await resolvePickupWeight(pendingId.current, 'cancel'), true);
-    } catch (error) {
-      Alert.alert('Cancellation not confirmed', pickupErrorMessage(error, 'Check your connection and try again.'));
+      receive(await resolvePickupWeight(id, 'cancel'));
+    } catch {
+      if (pendingId.current === id) setPhase('cancelFailed');
     } finally {
+      cancellingId.current = null;
       inFlight.current = false;
-      setBusy(false);
     }
   };
 
   return {
     isWeightModalOpen, setIsWeightModalOpen, actualWeight, setActualWeight,
     currentTransactionId, lastTransaction, setLastTransaction, restorePending,
-    busy, submitWeight, cancelWeightConfirmation,
+    phase, openWeightReview, submitWeight, cancelWeightConfirmation,
     hasPendingWeightConfirmation: busy || !!currentTransactionId,
   };
 }

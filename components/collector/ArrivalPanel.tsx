@@ -2,7 +2,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useTheme } from '../../contexts/ThemeContext';
-import type { PickupIssue } from '../../domain/collector/pickupRoute';
+import { pickupAddress, pickupName, type PickupIssue } from '../../domain/collector/pickupRoute';
 import type { Job } from '../../types';
 import UserAvatar from '../UserAvatar';
 
@@ -19,21 +19,13 @@ interface ArrivalProps {
   onWeigh: () => void;
 }
 
-export function pickupAddress(job: Job) {
-  const address = job.address?.trim();
-  return address && address !== 'Tap to view address' && address !== 'Unknown Location'
-    ? address
-    : `${job.latitude.toFixed(5)}, ${job.longitude.toFixed(5)}`;
-}
-
 export default function ArrivalPanel({
   job, progress, bottomInset, issue, onIssue, onHeight, onCall, onChat, onNavigate, onWeigh,
 }: ArrivalProps) {
   const { t } = useLanguage();
   const { colors, isDark } = useTheme();
   const { height } = useWindowDimensions();
-  const name = job.contributorName && job.contributorName !== 'Contributor'
-    ? job.contributorName : t('collector.pickupName');
+  const name = pickupName(job, t('collector.pickupName'));
   const actions = [
     { icon: 'call-outline', label: t('collector.call'), press: onCall },
     { icon: 'chatbubble-ellipses-outline', label: t('collector.chatAction'), press: onChat },

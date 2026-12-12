@@ -1,148 +1,147 @@
-import React from 'react';
-import { ActivityIndicator, Modal, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet,
+  Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useTheme } from '../../contexts/ThemeContext';
+import { reviewWeight, type WeightPhase } from '../../domain/collector/weightReview';
+import type { Job } from '../../types';
+import { pickupAddress, pickupName } from '../../domain/collector/pickupRoute';
 
 interface WeightVerificationModalProps {
-    visible: boolean;
-    onClose: () => void;
-    actualWeight: string;
-    onWeightChange: (weight: string) => void;
-    onSubmit: () => void;
-    onCancel: () => void;
-    busy: boolean;
-    waitingForConfirmation: boolean;
+  visible: boolean;
+  job: Job;
+  progress: { current: number; total: number };
+  onClose: () => void;
+  actualWeight: string;
+  onWeightChange: (weight: string) => void;
+  onSubmit: () => void;
+  onCancel: () => void;
+  phase: WeightPhase;
+  waitingForConfirmation: boolean;
 }
 
-/**
- * Modal for collectors to verify the weight of collected recyclables.
- * Extracted from home.tsx to follow Single Responsibility Principle.
- */
 export default function WeightVerificationModal({
-    visible,
-    onClose,
-    actualWeight,
-    onWeightChange,
-    onSubmit,
-    onCancel,
-    busy,
-    waitingForConfirmation
+  visible, job, progress, onClose, actualWeight, onWeightChange, onSubmit, onCancel,
+  phase, waitingForConfirmation: waiting,
 }: WeightVerificationModalProps) {
-    const { t } = useLanguage();
-    const { colors } = useTheme();
+  const { t } = useLanguage();
+  const { colors, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
+  const preview = reviewWeight(actualWeight, job.id);
+  const busy = phase === 'submitting' || phase === 'cancelling';
+  const canClose = !busy && !waiting;
+  const previewOnly = preview.previewOnly && !waiting;
+  const invalid = !!actualWeight.trim() && preview.weight === null;
+  const disabled = busy || (!previewOnly && !waiting && preview.weight === null);
+  const failure = ['submitFailed', 'cancelFailed', 'rejected', 'setupRequired'].includes(phase);
+  const name = pickupName(job, t('collector.pickupName'));
+  const errorColor = isDark ? '#FFABA5' : colors.error;
+  const status = phase === 'waiting' ? 'waitingConfirmation' : phase;
+  const submitLabel = phase === 'submitFailed' ? 'retrySend' : 'sendWeight';
+  const cancelLabel = phase === 'cancelFailed' ? 'retryCancel' : 'cancelRequest';
+  const action = busy ? phase : waiting ? cancelLabel : submitLabel;
+  const foreground = waiting ? errorColor : colors.textInverse;
 
-    return (
-        <Modal visible={visible} animationType="slide" transparent={true} onRequestClose={onClose}>
-            <View style={styles.modalOverlay}>
-                <View style={[styles.weightCard, { backgroundColor: colors.card }]}>
-                    <Text style={[styles.weightTitle, { color: colors.text }]}>⚖️ {t('collector.verifyCollection')}</Text>
+  const handleAction = () => {
+    Keyboard.dismiss();
+    if (previewOnly) onClose();
+    else if (waiting) onCancel();
+    else onSubmit();
+  };
 
-                    {!waitingForConfirmation ? (
-                        <>
-                            <Text style={[styles.weightSub, { color: colors.textSecondary }]}>{t('collector.enterWeight')}:</Text>
-                            <View style={styles.inputRow}>
-                                <TextInput
-                                    style={[styles.weightInput, { color: colors.text, borderBottomColor: colors.border }]}
-                                    editable={!busy}
-                                    value={actualWeight}
-                                    onChangeText={onWeightChange}
-                                    keyboardType="decimal-pad"
-                                    placeholder="0.0"
-                                    placeholderTextColor={colors.textTertiary}
-                                    autoFocus
-                                />
-                                <Text style={[styles.unitText, { color: colors.text }]}>kg</Text>
-                            </View>
-                            <TouchableOpacity
-                                style={[styles.confirmWeightBtn, { backgroundColor: colors.primary }]}
-                                disabled={busy}
-                                onPress={onSubmit}
-                            >
-                                <Text style={[styles.confirmWeightText, { color: colors.textInverse }]}>
-                                    {busy ? '…' : t('actions.submitRequest')}
-                                </Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity style={styles.cancelLink} disabled={busy} onPress={onClose}>
-                                <Text style={{ color: colors.textTertiary }}>{t('common.cancel')}</Text>
-                            </TouchableOpacity>
-                        </>
-                    ) : (
-                        <View style={{ alignItems: 'center', padding: 20 }}>
-                            <ActivityIndicator size="large" color={colors.primary} />
-                            <Text style={{ marginTop: 15, fontSize: 16, fontWeight: '600', textAlign: 'center', color: colors.text }}>
-                                {t('collector.waitingConfirmation')}
-                            </Text>
-                            <Text style={{ marginTop: 5, color: colors.textSecondary, textAlign: 'center' }}>
-                                {t('collector.checkApp')}
-                            </Text>
-                            <TouchableOpacity style={[styles.cancelLink, { marginTop: 20 }]} disabled={busy} onPress={onCancel}>
-                                <Text style={{ color: colors.error }}>{t('collector.cancelRequest')}</Text>
-                            </TouchableOpacity>
-                        </View>
-                    )}
-                </View>
+  return (
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+      <KeyboardAvoidingView style={[s.overlay, { paddingTop: insets.top + 8 }]}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={[s.sheet, { backgroundColor: colors.card, paddingBottom: insets.bottom + 12 }]}>
+          <View style={s.header}>
+            <Text style={[s.title, { color: colors.text }]}>{t('collector.verifyCollection')}</Text>
+            {canClose && (
+              <TouchableOpacity style={[s.close, { backgroundColor: colors.backgroundSecondary }]}
+                accessibilityLabel={t('common.close')} accessibilityRole="button" hitSlop={6} onPress={onClose}>
+                <Ionicons name="close" color={colors.text} size={21} />
+              </TouchableOpacity>
+            )}
+          </View>
+          <ScrollView keyboardShouldPersistTaps="handled" style={s.scroll} contentContainerStyle={s.body}>
+            <View>
+              <Text style={[s.identity, { color: colors.primary }]} numberOfLines={2}>
+                {t('collector.stopLabel')} {progress.current} / {progress.total}  ·  {name}
+              </Text>
+              <Text style={[s.address, { color: colors.textSecondary }]} numberOfLines={2}>{pickupAddress(job)}</Text>
             </View>
-        </Modal>
-    );
+            <View>
+              <Text style={[s.caption, { color: colors.textSecondary }]}>
+                {t(waiting ? 'collector.weightReceived' : 'collector.enterWeight')}
+              </Text>
+              <View style={[s.field, { borderColor: invalid ? errorColor : colors.primary,
+                backgroundColor: colors.backgroundSecondary }]}>
+                <MaterialCommunityIcons name="scale" size={25} color={colors.primary} />
+                <TextInput style={[s.input, { color: colors.text }]} value={actualWeight}
+                  accessibilityLabel={t('collector.enterWeight') + ' (kg)'} editable={canClose}
+                  onChangeText={onWeightChange} keyboardType="decimal-pad" placeholder="0.0"
+                  placeholderTextColor={colors.textTertiary} returnKeyType="done" />
+                <Text style={[s.unit, { color: colors.textSecondary }]}>kg</Text>
+              </View>
+            </View>
+            <View style={[s.totals, { backgroundColor: colors.backgroundSecondary }]}>
+              <View style={s.metric}>
+                <Text style={[s.caption, { color: colors.textSecondary }]}>{t('collector.commission')}</Text>
+                <Text style={[s.value, { color: colors.text }]}>{preview.commission ? 'RM ' + preview.commission : '—'}</Text>
+              </View>
+              <View style={[s.metric, s.right, { borderColor: colors.border }]}>
+                <Text style={[s.caption, { color: colors.textSecondary }]}>{t('collector.impact')}</Text>
+                <Text style={[s.value, { color: colors.primary }]}>{preview.co2 ? preview.co2 + ' kg' : '—'}</Text>
+              </View>
+            </View>
+            {(invalid || previewOnly || (phase !== 'editing' && !busy)) && (
+              <View style={s.notice} accessibilityLiveRegion="polite">
+                <Ionicons name={waiting && !failure ? 'time-outline' : 'information-circle-outline'}
+                  size={19} color={failure || invalid ? errorColor : colors.primary} />
+                <Text style={[s.explain, { color: failure || invalid ? errorColor : colors.textSecondary }]}>
+                  {t('collector.' + (invalid ? 'invalidKg' : previewOnly ? 'previewOnly' : status))}
+                </Text>
+              </View>
+            )}
+          </ScrollView>
+          <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled, busy }}
+            style={[s.primary, { backgroundColor: waiting ? colors.backgroundSecondary : colors.primary,
+              opacity: disabled && !busy ? 0.5 : 1 }]} disabled={disabled} onPress={handleAction}>
+            {busy && <ActivityIndicator size="small" color={foreground} />}
+            <Text style={[s.label, { color: foreground }]}>
+              {previewOnly ? t('common.close') : t('collector.' + action)}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
 }
 
-const styles = StyleSheet.create({
-    modalOverlay: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-        backgroundColor: 'rgba(0,0,0,0.5)'
-    },
-    weightCard: {
-        width: '85%',
-        borderRadius: 20,
-        padding: 25,
-        alignItems: 'center',
-        shadowOpacity: 0.25,
-        shadowRadius: 10,
-        elevation: 20
-    },
-    weightTitle: {
-        fontSize: 20,
-        fontWeight: 'bold',
-        marginBottom: 10
-    },
-    weightSub: {
-        fontSize: 14,
-        textAlign: 'center',
-        marginBottom: 20
-    },
-    inputRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        marginBottom: 20
-    },
-    weightInput: {
-        fontSize: 40,
-        fontWeight: 'bold',
-        borderBottomWidth: 2,
-        paddingHorizontal: 10,
-        textAlign: 'center',
-        minWidth: 100
-    },
-    unitText: {
-        fontSize: 24,
-        fontWeight: 'bold',
-        marginLeft: 10
-    },
-    confirmWeightBtn: {
-        paddingVertical: 15,
-        paddingHorizontal: 40,
-        borderRadius: 30,
-        width: '100%',
-        alignItems: 'center'
-    },
-    confirmWeightText: {
-        fontSize: 18,
-        fontWeight: 'bold'
-    },
-    cancelLink: {
-        marginTop: 15,
-        padding: 10
-    },
+const s = StyleSheet.create({
+  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end', alignItems: 'center' },
+  sheet: { width: '100%', maxWidth: 540, maxHeight: '100%', borderTopLeftRadius: 26, borderTopRightRadius: 26,
+    paddingHorizontal: 20, paddingTop: 14 },
+  scroll: { flexGrow: 0 },
+  body: { gap: 14, paddingTop: 6, paddingBottom: 12 },
+  header: { flexDirection: 'row', alignItems: 'center', minHeight: 40, gap: 8 },
+  title: { flex: 1, fontSize: 22, fontWeight: '800', letterSpacing: -0.5 },
+  close: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  identity: { fontSize: 15, fontWeight: '700' },
+  address: { fontSize: 14, marginTop: 3 },
+  field: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16,
+    borderRadius: 16, borderWidth: 1.5, marginTop: 6 },
+  input: { flex: 1, minHeight: 62, fontSize: 32, fontWeight: '700', paddingVertical: 5, textAlign: 'center' },
+  unit: { fontSize: 19, fontWeight: '600' },
+  totals: { flexDirection: 'row', paddingVertical: 14, borderRadius: 16 },
+  metric: { flex: 1, paddingHorizontal: 14, justifyContent: 'space-between', gap: 5 },
+  right: { borderLeftWidth: 1 },
+  caption: { fontSize: 13, fontWeight: '500' },
+  value: { fontSize: 19, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  notice: { flexDirection: 'row', gap: 7, alignItems: 'flex-start' },
+  explain: { flex: 1, fontSize: 14, lineHeight: 19 },
+  primary: { flexDirection: 'row', gap: 10, justifyContent: 'center', alignItems: 'center', minHeight: 52,
+    padding: 12, marginTop: 3, borderRadius: 16 },
+  label: { flexShrink: 1, fontWeight: '700', fontSize: 16, textAlign: 'center' },
 });

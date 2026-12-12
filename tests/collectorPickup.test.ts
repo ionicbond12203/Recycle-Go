@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict';
-import { isRoutingTestStop, parsePickupWeight, readPickupRoute, restoreOrder, routeSelection, stopProgress } from '../domain/collector/pickupRoute.ts';
+import { isRoutingTestStop, parsePickupWeight, pickupAddress, pickupName, readPickupRoute, restoreOrder, routeSelection, stopProgress } from '../domain/collector/pickupRoute.ts';
+import { receiptPhase, reviewWeight } from '../domain/collector/weightReview.ts';
 import { withPickupTimeout } from '../services/collector/pickupTimeout.ts';
 
 assert.equal(isRoutingTestStop('00000000-0000-4000-8000-0000000000a1'), true);
 assert.equal(isRoutingTestStop('test_algo_abc'), true);
 assert.equal(isRoutingTestStop('291dfb22-40c3-4fbd-8ad5-3f83018ca082'), false);
+
+assert.equal(pickupName({ contributorName: 'Contributor' }, '贡献者'), '贡献者');
+assert.equal(pickupName({ contributorName: ' Mia ' }, 'Contributor'), 'Mia');
+assert.equal(pickupAddress({ address: 'Tap to view address', latitude: 2.25, longitude: 102.33 }), '2.25000, 102.33000');
+assert.equal(pickupAddress({ address: '  Main St ', latitude: 2.25, longitude: 102.33 }), 'Main St');
 
 const first = { id: 'a' };
 const second = { id: 'b' };
@@ -40,6 +46,21 @@ for (const input of ['', '0', '-1', '5kg', 'Infinity', '1.2.3', '1e9', '9'.repea
 assert.equal(parsePickupWeight(' 2.50 '), 2.5);
 assert.equal(parsePickupWeight('0,25'), 0.25);
 assert.equal(parsePickupWeight('.75'), 0.75);
+assert.deepEqual(reviewWeight('3,20', 'real'), {
+  weight: 3.2, commission: '1.60', co2: '1.6', previewOnly: false,
+});
+assert.equal(reviewWeight('2.55', 'real').commission, '1.275');
+assert.equal(reviewWeight('2', 'real').commission, '1.00');
+assert.equal(reviewWeight('2', '00000000-0000-4000-8000-0000000000a1').previewOnly, true);
+for (const value of ['0', '-5', 'NaN', '5kg', '1.2.3', '999999999']) {
+  assert.equal(reviewWeight(value, 'real').weight, null);
+}
+assert.equal(receiptPhase('pending', false, 3, 3), 'waiting');
+assert.equal(receiptPhase('pending', false, 3, 4), 'existingWeight');
+assert.equal(receiptPhase('pending', false), 'waiting');
+assert.equal(receiptPhase('rejected', false), 'rejected');
+assert.equal(receiptPhase('rejected', true), 'close');
+assert.equal(receiptPhase('confirmed', true), 'close');
 await assert.rejects(withPickupTimeout(new Promise(() => {}), 5), /timed out/);
 assert.equal(await withPickupTimeout(Promise.resolve('retry')), 'retry');
 console.log('Collector route recovery, progress, weight and timeout tests passed');

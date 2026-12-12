@@ -1,9 +1,22 @@
 import type { RouteMetrics } from '../../lib/algorithms';
+import type { Job } from '../../types';
 import type { AlgorithmMode } from '../../types/collector';
 
 // Reserved by seed_test_contributors.mjs for routing tests without Auth accounts.
 export function isRoutingTestStop(id: string) {
   return id.startsWith('00000000-0000-4000-8000-') || id.startsWith('test_algo_');
+}
+
+export function pickupAddress(job: Pick<Job, 'address' | 'latitude' | 'longitude'>) {
+  const address = job.address?.trim();
+  return address && address !== 'Tap to view address' && address !== 'Unknown Location'
+    ? address
+    : `${job.latitude.toFixed(5)}, ${job.longitude.toFixed(5)}`;
+}
+
+export function pickupName(job: Pick<Job, 'contributorName'>, fallback: string) {
+  const name = job.contributorName?.trim();
+  return name && name !== 'Contributor' ? name : fallback;
 }
 
 export type PickupIssue = 'absent' | 'unreachable';
