@@ -1,3 +1,4 @@
+import { useCollectorText } from '../../hooks/collector/useCollectorText';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import React from 'react';
 import { ScrollView, Text, TouchableOpacity, View, type PanResponderInstance } from 'react-native';
@@ -7,13 +8,6 @@ import type { AlgorithmMode } from '../../types/collector';
 import UserAvatar from '../UserAvatar';
 import { collectorHomeStyles as styles } from './collectorHomeStyles';
 
-/** 1 -> "1st", 2 -> "2nd", 3 -> "3rd", 11 -> "11th", 22 -> "22nd". */
-function toOrdinal(n: number): string {
-  const lastTwo = n % 100;
-  if (lastTwo >= 11 && lastTwo <= 13) return `${n}th`;
-  const suffix = ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] ?? 'th';
-  return `${n}${suffix}`;
-}
 
 interface CollectorRequestPopupProps {
   colors: ThemeColors;
@@ -68,6 +62,7 @@ export default function CollectorRequestPopup({
   onRemoveFromQueue,
   onShowList,
 }: CollectorRequestPopupProps) {
+  const copy = useCollectorText();
   const queueIndex = activeQueue.findIndex((job: Job) => job.id === activeJob.id);
   const isQueued = queueIndex >= 0;
   const routeStopCount = activeQueue.length;
@@ -94,13 +89,13 @@ export default function CollectorRequestPopup({
             />
           </TouchableOpacity>
           <View style={{ flex: 1, marginLeft: 16 }}>
-            <Text style={[styles.requestAddress, { color: colors.text }]} numberOfLines={2}>{activeJob.address || "Unknown Location"}</Text>
+            <Text style={[styles.requestAddress, { color: colors.text }]} selectable>{activeJob.address === 'Tap to view address' || !activeJob.address ? copy('address') : activeJob.address}</Text>
             <Text style={[styles.requestDistance, { color: colors.textSecondary }]}>
-              {routeInfo ? `${(routeInfo.distance).toFixed(2)} km • ${(routeInfo.duration).toFixed(0)} min` : `${activeJob.distanceLabel}`}
+              {routeInfo ? routeInfo.distance.toFixed(2) + ' km · ' + copy('minutes', { n: routeInfo.duration.toFixed(0) }) : `${activeJob.distanceLabel}`}
             </Text>
           </View>
           <View style={[styles.queueBadge, { backgroundColor: isDark ? 'rgba(16,185,129,0.2)' : '#F0FDF4' }]}>
-            <Text style={[styles.queueText, { color: colors.primary }]}>{toOrdinal(stopNumber)} Stop</Text>
+            <Text style={[styles.queueText, { color: colors.primary }]}>{copy('stop', { n: stopNumber })}</Text>
           </View>
         </View>
 
@@ -130,7 +125,7 @@ export default function CollectorRequestPopup({
             style={styles.algoOption}
             onPress={() => selectAlgorithmMode('standard')}
           >
-            <Text style={[styles.algoText, { color: algorithmMode === 'standard' ? colors.primary : colors.textSecondary }]}>Standard</Text>
+            <Text style={[styles.algoText, { color: algorithmMode === 'standard' ? colors.primary : colors.textSecondary }]}>{copy('standard')}</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.algoOption}
@@ -138,7 +133,7 @@ export default function CollectorRequestPopup({
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
               <MaterialCommunityIcons name="leaf" size={16} color={algorithmMode === 'green' ? colors.primary : colors.textSecondary} />
-              <Text style={[styles.algoText, { color: algorithmMode === 'green' ? colors.primary : colors.textSecondary }]}>Green (Eco)</Text>
+              <Text style={[styles.algoText, { color: algorithmMode === 'green' ? colors.primary : colors.textSecondary }]}>{copy('green')}</Text>
             </View>
           </TouchableOpacity>
         </View>
@@ -155,28 +150,28 @@ export default function CollectorRequestPopup({
           disabled={isQueued}
         >
           <Text style={[styles.buttonText, { color: isDark ? colors.primary : '#065F46' }]}>
-            {isQueued ? '✓ In Route' : '+ Queue Post'}
+            {isQueued ? copy('queued') : copy('queue')}
           </Text>
         </TouchableOpacity>
 
         <TouchableOpacity style={[styles.acceptButton, { backgroundColor: colors.primary }]} onPress={onStartRoute}>
           <Text style={[styles.buttonText, { color: colors.textInverse }]}>
-            {routeStopCount > 0 ? `Navigate All (${routeStopCount})` : t('actions.accept')}
+            {routeStopCount > 0 ? copy('navigateAll', { n: routeStopCount }) : t('actions.accept')}
           </Text>
         </TouchableOpacity>
       </View>
       <View style={{ flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: 14, marginTop: 16 }}>
         {onShowList && (
           <TouchableOpacity onPress={onShowList} hitSlop={8}>
-            <Text style={footerLinkStyle}>LIST</Text>
+            <Text style={footerLinkStyle}>{copy('list')}</Text>
           </TouchableOpacity>
         )}
         <TouchableOpacity onPress={onShowDetail} hitSlop={8}>
-          <Text style={footerLinkStyle}>DETAILS</Text>
+          <Text style={footerLinkStyle}>{copy('details')}</Text>
         </TouchableOpacity>
         {isQueued && (
           <TouchableOpacity onPress={onRemoveFromQueue} hitSlop={8}>
-            <Text style={[footerLinkStyle, { color: colors.error }]}>REMOVE</Text>
+            <Text style={[footerLinkStyle, { color: colors.error }]}>{copy('remove')}</Text>
           </TouchableOpacity>
         )}
         <TouchableOpacity onPress={onClose} hitSlop={8}>

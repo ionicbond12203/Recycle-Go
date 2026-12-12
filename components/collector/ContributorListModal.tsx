@@ -1,3 +1,4 @@
+import { useCollectorText } from '../../hooks/collector/useCollectorText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import React from 'react';
@@ -32,6 +33,7 @@ export default function ContributorListModal({
   onToggleQueue,
   onAddAll,
 }: ContributorListModalProps) {
+  const copy = useCollectorText();
   const insets = useSafeAreaInsets();
   const [expanded, setExpanded] = React.useState(false);
   const queuedIds = new Set(activeQueue.map((job) => job.id));
@@ -46,14 +48,14 @@ export default function ContributorListModal({
     >
       <View style={styles.contributorModalOverlay}>
         {/* Tapping the visible map area closes the list; results stay on the map. */}
-        <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Close list and view map" />
+        <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel={copy('closeList')} />
         <View style={[styles.contributorModalContent, { maxHeight: expanded ? '88%' : '55%', backgroundColor: colors.card, paddingBottom: insets.bottom }]}>
           <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(value => !value)} style={[styles.contributorModalHeader, { paddingRight: 58 }]}>
             <Ionicons style={{ alignSelf: 'center' }} name={expanded ? 'chevron-down' : 'chevron-up'} color={colors.textSecondary} size={18} />
-            <Text style={[styles.contributorModalTitle, { color: colors.text }]}>Available Contributors</Text>
+            <Text style={[styles.contributorModalTitle, { color: colors.text }]}>{copy('available')}</Text>
             <Text style={[styles.contributorModalSubtitle, { color: colors.textSecondary }]}>
-              {availableJobs.length} contributor{availableJobs.length !== 1 ? 's' : ''} found nearby
-              {queuedIds.size > 0 ? ` · ${queuedIds.size} in route` : ''}
+              {copy('found', { n: availableJobs.length })}
+              {queuedIds.size > 0 ? ' · ' + copy('inRoute', { n: queuedIds.size }) : ''}
             </Text>
           </TouchableOpacity>
 
@@ -88,7 +90,7 @@ export default function ContributorListModal({
                         {item.contributorName}
                       </Text>
                       <Text style={[styles.contributorAddress, { color: colors.textSecondary }]} numberOfLines={2}>
-                        {item.address}
+                        {item.address === 'Tap to view address' ? copy('address') : item.address}
                       </Text>
                       <View style={styles.contributorTags}>
                         <View style={[styles.distanceTag, { backgroundColor: isDark ? 'rgba(16,185,129,0.2)' : '#DCFCE7' }]}>
@@ -103,7 +105,7 @@ export default function ContributorListModal({
                     <TouchableOpacity
                       onPress={() => onToggleQueue(item)}
                       hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-                      accessibilityLabel={isQueued ? 'Remove from route' : 'Add to route'}
+                      accessibilityLabel={isQueued ? copy('removeStop') : copy('addStop')}
                     >
                       <Ionicons
                         name={isQueued ? 'checkmark-circle' : 'add-circle-outline'}
@@ -125,14 +127,14 @@ export default function ContributorListModal({
                   borderWidth: 1, borderColor: colors.primary, backgroundColor: queuedIds.size ? colors.card : colors.primary }}
               >
                 <Text style={{ color: queuedIds.size ? colors.primary : colors.textInverse, textAlign: 'center', fontWeight: '800', fontSize: 15 }}>
-                  Add all to route ({unqueuedCount})
+                  {copy('addAll', { n: unqueuedCount })}
                 </Text>
               </TouchableOpacity>
             )}
             {queuedIds.size > 0 && (
               <TouchableOpacity onPress={onDone}
                 style={{ flex: 1, paddingVertical: 14, borderRadius: 14, alignItems: 'center', backgroundColor: colors.primary }}>
-                <Text style={{ color: colors.textInverse, textAlign: 'center', fontWeight: '800', fontSize: 15 }}>Done</Text>
+                <Text style={{ color: colors.textInverse, textAlign: 'center', fontWeight: '800', fontSize: 15 }}>{copy('done')}</Text>
               </TouchableOpacity>
             )}
           </View>

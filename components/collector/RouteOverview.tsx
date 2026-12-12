@@ -1,3 +1,5 @@
+import { useLanguage } from '../../contexts/LanguageContext';
+import { useCollectorText } from '../../hooks/collector/useCollectorText';
 import { collectorStyles as ui } from './collectorStyles';
 import { Ionicons } from '@expo/vector-icons';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -25,6 +27,8 @@ interface Props {
 export default function RouteOverview({
   queue, origin, completed, history, total, trip, busy, onClose, onFocus, onSkip, onOptimize,
 }: Props) {
+  const { t } = useLanguage();
+  const copy = useCollectorText();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const skipped = total - completed - queue.length;
@@ -39,44 +43,44 @@ export default function RouteOverview({
   return (
     <Modal visible transparent animationType="slide" onRequestClose={busy ? () => {} : onClose}>
       <View style={styles.overlay}>
-        <Pressable style={{ flex: 1 }} disabled={busy} onPress={onClose} accessibilityLabel="Close route" />
+        <Pressable style={{ flex: 1 }} disabled={busy} onPress={onClose} accessibilityLabel={t('common.close')} />
         <View style={[styles.sheet, { backgroundColor: colors.card, paddingBottom: insets.bottom + 16 }]}>
           <View style={styles.row}>
-            <Text style={[styles.title, { color: colors.text }]}>Route overview</Text>
-            <TouchableOpacity disabled={busy} hitSlop={10} accessibilityLabel="Close" onPress={onClose}>
+            <Text style={[styles.title, { color: colors.text }]}>{copy('overview')}</Text>
+            <TouchableOpacity disabled={busy} hitSlop={10} accessibilityLabel={t('common.close')} onPress={onClose}>
               <Ionicons name="close" size={24} color={colors.text} />
             </TouchableOpacity>
           </View>
-          <Text style={muted}>{completed} completed · {queue.length} remaining{skipped > 0 ? ' · ' + skipped + ' removed' : ''}</Text>
+          <Text style={muted}>{copy('finished', { n: completed, left: queue.length })}{skipped > 0 ? ' · ' + copy('skipped', { n: skipped }) : ''}</Text>
           <Text style={[primary, { marginVertical: 10 }]}>
-            {trip ? trip.distance.toFixed(2) + ' km · ' + Math.ceil(trip.duration) + ' min remaining' : directKm != null ? directKm.toFixed(2) + ' km · straight-line estimate' : 'Waiting for GPS'}
+            {trip ? trip.distance.toFixed(2) + ' km · ' + copy('remaining', { n: Math.ceil(trip.duration) }) : directKm != null ? directKm.toFixed(2) + ' km · ' + copy('estimate') : copy('gps')}
           </Text>
           <ScrollView style={{ flexShrink: 1 }}>
             {Array.from({ length: completed }, (_, i) => (
               <View key={i} style={styles.row}>
                 <Ionicons name="checkmark-circle" size={24} color={colors.primary} />
-                <Text numberOfLines={1} style={[muted, { flex: 1 }]}>{history[i] || 'Stop ' + (i + 1)}</Text>
+                <Text numberOfLines={1} style={[muted, { flex: 1 }]}>{history[i] || copy('stop', { n: i + 1 })}</Text>
               </View>
             ))}
             {queue.map((job, index) => (
               <View key={job.id} style={[styles.row, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border }]}>
                 <Text style={[styles.number, { backgroundColor: index ? '#047857' : '#C2410C' }]}>{completed + index + 1}</Text>
                 <TouchableOpacity disabled={busy} style={{ flex: 1 }} onPress={() => onFocus(job)}>
-                  <Text style={{ fontWeight: '700', color: colors.text }} numberOfLines={2}>{pickupAddress(job)}</Text>
-                  <Text style={muted}>{index === 0 ? 'Current destination' : 'View on map'}</Text>
+                  <Text style={{ fontWeight: '700', color: colors.text }}>{pickupAddress(job)}</Text>
+                  <Text style={muted}>{index === 0 ? copy('destination') : copy('viewMap')}</Text>
                 </TouchableOpacity>
                 {index > 0 && <TouchableOpacity disabled={busy} hitSlop={8} onPress={() => onSkip(job)}>
-                  <Text style={primary}>Skip</Text>
+                  <Text style={primary}>{copy('skip')}</Text>
                 </TouchableOpacity>}
               </View>
             ))}
           </ScrollView>
           <View style={styles.row}>
             <TouchableOpacity disabled={busy} style={[styles.action, { borderColor: colors.border, borderWidth: 1 }]} onPress={() => onFocus()}>
-              <Text style={primary}>View route</Text>
+              <Text style={primary}>{copy('viewRoute')}</Text>
             </TouchableOpacity>
             {queue.length > 2 && <TouchableOpacity disabled={busy} style={[styles.action, { backgroundColor: colors.primary }]} onPress={onOptimize}>
-              <Text style={{ ...ui.label, color: colors.textInverse }}>{busy ? 'Checking…' : 'Re-optimize'}</Text>
+              <Text style={{ ...ui.label, color: colors.textInverse }}>{busy ? copy('busy') : copy('reorder')}</Text>
             </TouchableOpacity>}
           </View>
         </View>

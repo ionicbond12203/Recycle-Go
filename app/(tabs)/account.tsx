@@ -1,3 +1,5 @@
+import Constants from 'expo-constants';
+import { useCollectorText } from '../../hooks/collector/useCollectorText';
 import { collectorStyles as ui } from '../../components/collector/collectorStyles';
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
@@ -57,6 +59,7 @@ const SettingItem = ({
 };
 
 export default function AccountScreen() {
+  const copy = useCollectorText();
   const insets = useSafeAreaInsets();
   const { colors, isDark, toggleTheme } = useTheme();
   const { t, language, setLanguage } = useLanguage();
@@ -117,7 +120,7 @@ export default function AccountScreen() {
             <Text style={[styles.email, { color: subTextColor }]}>{profile?.email || user?.email || ""}</Text>
 
             <View style={[styles.roleBadge, { backgroundColor: 'rgba(74, 222, 128, 0.2)', borderColor: 'rgba(74, 222, 128, 0.3)' }]}>
-              <Text style={[styles.roleText, { color: primaryColor }]}>GOLD COLLECTOR</Text>
+              <Text style={[styles.roleText, { color: primaryColor }]}>{copy('role')}</Text>
             </View>
           </View>
         </View>
@@ -139,7 +142,7 @@ export default function AccountScreen() {
             />
             <SettingItem
               icon="notifications-outline"
-              label="Notifications"
+              label={copy('notifications')}
               disabled
               iconBg={isDark ? 'rgba(74, 222, 128, 0.2)' : '#DCFCE7'} // Primary Green
               iconColor={primaryColor}
@@ -173,7 +176,7 @@ export default function AccountScreen() {
             />
             <SettingItem
               icon="document-text-outline"
-              label="Terms of Service"
+              label={copy('terms')}
               disabled
               iconBg={isDark ? 'rgba(16, 185, 129, 0.2)' : '#D1FAE5'} // Emerald
               iconColor={isDark ? '#34D399' : '#059669'}
@@ -214,14 +217,14 @@ export default function AccountScreen() {
           <Text style={[styles.logoutText, { color: colors.error }]}>{t('profile.logout')}</Text>
         </TouchableOpacity>
 
-        <Text style={[styles.version, { color: subTextColor }]}>App Version 2.4.0 (Build 108)</Text>
+        <Text style={[styles.version, { color: subTextColor }]}>{copy('version')} {Constants.expoConfig?.version ?? '—'}</Text>
       </ScrollView>
 
       {/* Language Modal */}
       <Modal visible={modalVisible} transparent animationType="fade" onRequestClose={() => setModalVisible(false)}>
         <TouchableOpacity style={[styles.modalOverlay, { backgroundColor: 'rgba(0,0,0,0.6)' }]} onPress={() => setModalVisible(false)}>
           <View style={[styles.modalMenu, { backgroundColor: cardColor }]}>
-            <Text style={[styles.modalTitle, { color: textColor }]}>Select Language</Text>
+            <Text style={[styles.modalTitle, { color: textColor }]}>{copy('select')}</Text>
             {languages.map((lang) => (
               <TouchableOpacity
                 key={lang.code}

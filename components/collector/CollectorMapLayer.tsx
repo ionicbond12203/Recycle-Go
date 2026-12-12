@@ -1,3 +1,5 @@
+import { pickupAddress } from '../../domain/collector/pickupRoute';
+import { useCollectorText } from '../../hooks/collector/useCollectorText';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React from 'react';
@@ -28,12 +30,13 @@ const lightGuidanceStyle = [
 function StopMarker({ job, index, selected, current, onPress }: {
   job: Job; index: number; selected?: boolean; current?: boolean; onPress?: () => void;
 }) {
+  const copy = useCollectorText();
   const color = current ? '#C2410C' : index ? '#047857' : '#475569';
   return (
     <Marker
       coordinate={{ latitude: job.latitude, longitude: job.longitude }}
-      title={onPress ? undefined : job.address}
-      accessibilityLabel={index ? `Stop ${index}, ${job.address}` : job.address}
+      title={onPress ? undefined : pickupAddress(job)}
+      accessibilityLabel={index ? copy('stop', { n: index }) + ', ' + pickupAddress(job) : pickupAddress(job)}
       zIndex={current || selected ? 5 : index ? 3 : 1}
       onPress={onPress}
     >
@@ -101,8 +104,8 @@ function GreenRoutePolyline({
   onRouteMetricsReady,
   onRouteError,
 }: GreenRoutePolylineProps) {
-  const readyRef = React.useRef(onRouteReady);
-  readyRef.current = onRouteReady;
+  const handlers = React.useRef({ onRouteReady, onRouteMetricsReady, onRouteError });
+  handlers.current = { onRouteReady, onRouteMetricsReady, onRouteError };
   const [coordinates, setCoordinates] = React.useState<Coordinate[]>([]);
 
   React.useEffect(() => {
@@ -112,13 +115,13 @@ function GreenRoutePolyline({
       .then((result) => {
         if (cancelled) return;
         setCoordinates(result.coordinates);
-        readyRef.current(result.legs);
-        onRouteMetricsReady(result.metrics);
+        handlers.current.onRouteReady(result.legs);
+        handlers.current.onRouteMetricsReady(result.metrics);
       })
       .catch((error) => {
         if (cancelled) return;
         console.error('Green route alternative failed:', error);
-        onRouteError(error);
+        handlers.current.onRouteError(error);
       });
 
     return () => {
@@ -126,7 +129,7 @@ function GreenRoutePolyline({
     };
   // Address and contact lookups can replace job objects without changing the route.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeKey, apiKey, onRouteMetricsReady, onRouteError]);
+  }, [routeKey, apiKey]);
 
   if (coordinates.length < 2) return null;
 
@@ -171,6 +174,7 @@ export default function CollectorMapLayer({
   onRouteMetricsReady,
   onRouteError,
 }: CollectorMapLayerProps) {
+  const copy = useCollectorText();
   const mapRef = React.useRef<MapView>(null);
   const [ready, setReady] = React.useState(false);
   // Center the pickup in the visible map even when restoring an arrived stop.
@@ -231,7 +235,7 @@ export default function CollectorMapLayer({
         : undefined}
     >
       {located && (activeJob || appState === 'request_received') && (
-        <Marker coordinate={driverLocation} title="You" flat rotation={heading} anchor={{ x: 0.5, y: 0.5 }} zIndex={6}>
+        <Marker coordinate={driverLocation} title={copy('you')} flat rotation={heading} anchor={{ x: 0.5, y: 0.5 }} zIndex={6}>
           <View style={styles.truckIconContainer}><MaterialCommunityIcons name="navigation" size={22} color="#FFF" /></View>
         </Marker>
       )}

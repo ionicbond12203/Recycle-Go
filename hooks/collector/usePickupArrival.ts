@@ -1,3 +1,4 @@
+import { useCollectorText } from './useCollectorText';
 import type { LocationObject } from 'expo-location';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
@@ -7,6 +8,7 @@ import type { Job } from '../../types';
 type Arrival = ReturnType<typeof evaluatePickupArrival>;
 
 export function usePickupArrival(destination: Job | null) {
+  const copy = useCollectorText();
   const last = useRef<Arrival | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [status, setStatus] = useState<Arrival['status']>('uncertain');
@@ -42,9 +44,9 @@ export function usePickupArrival(destination: Job | null) {
       && evaluatePickupArrival(destination, last.current.fix, last.current, Date.now()).status === 'arrived';
   }
 
-  const hint = status === 'uncertain' ? 'Waiting for accurate GPS'
-    : status === 'moving' ? 'Stop and wait a few seconds'
-    : status === 'near' ? 'Move closer to the pickup'
-    : status === 'far' ? `Arrive within ${ARRIVAL_RADIUS_M} m` : 'At pickup';
+  const hint = status === 'uncertain' ? copy('gpsWait')
+    : status === 'moving' ? copy('stopMoving')
+    : status === 'near' ? copy('moveCloser')
+    : status === 'far' ? copy('within', { m: ARRIVAL_RADIUS_M }) : copy('at');
   return { record, clear, canConfirm, enabled: status === 'arrived', hint };
 }

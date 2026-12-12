@@ -1,3 +1,4 @@
+import { useCollectorText } from '../../hooks/collector/useCollectorText';
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
@@ -62,8 +63,8 @@ import type { AlgorithmMode, DirectionsLeg, Coordinate, NavigationMode, NextTurn
 /** Google Maps API Key from environment variables. Essential for MapView and Directions API. */
 const GOOGLE_MAPS_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY!;
 const awaitingDirections: NextTurn = {
-  instruction: 'Getting directions',
-  subInstruction: 'Finding the route to your pickup',
+  instruction: '',
+  subInstruction: '',
   distance: '',
   icon: 'navigation',
 };
@@ -98,6 +99,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   const [map, setMap] = useState<MapView | null>(null);
   const { height } = useWindowDimensions();
   const { colors, isDark } = useTheme();
+  const copy = useCollectorText();
   const { t } = useLanguage();
 
   // --- Main Application State ---
@@ -208,11 +210,11 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     console.warn('Route request failed', error);
     if (shouldNotifyBillableApiError(error)) {
       Alert.alert(
-        'Google API cost protection',
-        error instanceof Error ? error.message : 'This route refresh was blocked to protect the session budget.'
+        copy('budget'),
+        copy('blocked')
       );
     }
-  }, []);
+  }, [copy]);
   const onRouteError = React.useCallback((error: unknown) => {
     setRouteFailed(true);
     handleBillableRouteError(error);
@@ -426,7 +428,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     collectorId, jobId: activeJob?.id, state: appState, mode: navigationMode,
     onFailure: () => {
       arrival.clear();
-      showToast('GPS unavailable · Check location access');
+      showToast(copy('gpsLost'));
     },
     onFix: (fix, resumed) => {
       const now = Date.now();
@@ -501,7 +503,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     setNextTurn({
       instruction: stripHtml(step.html_instructions),
       distance: next.turnMeters >= 1000 ? (next.turnMeters / 1000).toFixed(1) + ' km' : next.turnMeters + ' m',
-      subInstruction: next.index === steps.length - 1 ? 'to pickup' : 'to next turn',
+      subInstruction: next.index === steps.length - 1 ? copy('toPickup') : copy('toTurn'),
       icon: getIconForManeuver(step.maneuver),
     });
     if (Number.isFinite(next.duration)) setRouteInfo({ distance: next.distance, duration: next.duration });
@@ -515,7 +517,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     routeCalculationInFlightRef.current = true;
     setAppState('searching');
     const offerRetry = (title: string, message: string) => Alert.alert(title, message, [
-      { text: 'Close' }, { text: 'Retry', onPress: () => void handleSearchNow() },
+      { text: t('common.close') }, { text: copy('retry'), onPress: () => void handleSearchNow() },
     ]);
 
     // 1. Get Current Location first
@@ -523,8 +525,8 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     try {
       const { status } = await Location.getForegroundPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert('Location permission needed', 'Allow location access to find pickups.', [
-          { text: 'Cancel' }, { text: 'Settings', onPress: () => void Linking.openSettings() },
+        Alert.alert(copy('permission'), copy('allow'), [
+          { text: t('common.cancel') }, { text: copy('settings'), onPress: () => void Linking.openSettings() },
         ]);
         setAppState('idle');
         routeCalculationInFlightRef.current = false;
@@ -556,7 +558,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     } catch (e) {
       console.log("Location Error:", e);
       routeCalculationInFlightRef.current = false;
-      offerRetry('Location unavailable', 'Check GPS and your connection, then try again.');
+      offerRetry(copy('noLocation'), copy('checkGps'));
       setAppState('idle');
       return;
     }
@@ -568,7 +570,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       }));
 
       if (processedJobs.length === 0) {
-        offerRetry("No jobs nearby", "There are no active contributors within 10 km.");
+        offerRetry(copy('noJobs'), copy('noNearby'));
         setAppState('idle');
         return;
       }
@@ -585,7 +587,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
 
     } catch (err: unknown) {
       console.error("Search Error:", err);
-      offerRetry('Could not load pickups', 'Check your connection and try again.');
+      offerRetry(copy('loadError'), copy('checkNetwork'));
       setAppState('idle');
     } finally {
       routeCalculationInFlightRef.current = false;
@@ -626,17 +628,15 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
 
     if (added.length < candidates.length) {
       Alert.alert(
-        'Google API cost protection',
-        `This build allows at most ${routeStopLimit} route stops. Increase EXPO_PUBLIC_GOOGLE_ROUTE_STOP_LIMIT only with matching API quotas.`
+        copy('budget'),
+        copy('limit', { n: routeStopLimit })
       );
     }
     if (added.length === 0) return [];
 
     const nextQueue = [...activeQueue, ...added];
     setActiveQueue(nextQueue);
-    showToast(added.length === 1
-      ? `Added to route · ${nextQueue.length} stop${nextQueue.length > 1 ? 's' : ''}`
-      : `Added ${added.length} to route · ${nextQueue.length} stops`);
+    showToast(copy('added', { n: added.length, total: nextQueue.length }));
     return added;
   };
 
@@ -646,7 +646,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       setActiveJob(null);
       setRouteInfo(null);
     }
-    showToast('Removed from route');
+    showToast(copy('removed'));
   };
 
   const handleAddToQueue = () => {
@@ -696,7 +696,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   const startRoute = async (jobs: Job[], continuing = false) => {
     if (routeCalculationInFlightRef.current || !collectorId || !jobs.length) return;
     if (!continuing && jobs.length > getRouteStopLimit()) {
-      Alert.alert('Google API cost protection', `This route exceeds the ${getRouteStopLimit()}-stop session safety limit.`);
+      Alert.alert(copy('budget'), copy('limit', { n: getRouteStopLimit() }));
       return;
     }
 
@@ -732,7 +732,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         } else {
           handleEndSearch();
         }
-        Alert.alert('Pickup unavailable', 'This pickup is no longer available. Review the remaining stops.');
+        Alert.alert(copy('unavailable'), copy('review'));
         return;
       }
 
@@ -759,7 +759,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       setShowFullQueueRoute(overview);
       setAvailableJobs([]);
       setAppState('navigating');
-      if (continuing) Alert.alert('Job complete', 'Routing to next pickup: ' + job.address);
+      if (continuing) Alert.alert(copy('complete'), copy('next', { address: pickupAddress(job) }));
     } catch (error) {
       setAppState('request_received');
       setAvailableJobs(choices);
@@ -770,9 +770,9 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         setAppState('idle');
         setAssignmentUncertain(true);
       } else if (shouldNotifyBillableApiError(error)) {
-        Alert.alert('Google API cost protection', String(error));
+        Alert.alert(copy('budget'), copy('blocked'));
       } else {
-        Alert.alert('Optimization error', 'Could not calculate the route. Please try again.');
+        Alert.alert(copy('optimization'), copy('tryRoute'));
       }
       return;
     } finally {
@@ -829,7 +829,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       if (currentRoute.current !== routeIdentity) return;
       // Both launch attempts failed. Keep the assigned trip available in-app.
       startInternal();
-      showToast('Maps unavailable · Using in-app map');
+      showToast(copy('fallback'));
     } finally {
       openingMaps.current = false;
     }
@@ -877,8 +877,8 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
 
   const handleStartRide = () => {
     Alert.alert(t('collector.startNav'), t('collector.chooseNav'), [
-      { text: "Open Google Maps", onPress: openMapsNavigation },
-      { text: "Use In-App Map", onPress: startInternal, style: "default" },
+      { text: copy('google'), onPress: openMapsNavigation },
+      { text: copy('useInternal'), onPress: startInternal, style: "default" },
       { text: t('common.cancel'), style: "cancel" }
     ]);
   };
@@ -886,7 +886,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   function handleArrived() {
     if (!activeJob || hasPendingWeightConfirmation || arrivalLock.current || currentRoute.current !== routeIdentity) return;
     if (appState !== 'driving' || !arrival.canConfirm()) {
-      showToast(appState !== 'driving' ? 'Start navigation first' : 'Check GPS and move closer to the pickup');
+      showToast(appState !== 'driving' ? copy('startFirst') : copy('nearGps'));
       return;
     }
     arrivalLock.current = true;
@@ -920,7 +920,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     setLastTransaction(receipt);
     setOverviewOpen(false);
     setHistory(previous => [
-      ...Array.from({ length: completedStops }, (_, i) => previous[i] || 'Stop ' + (i + 1)),
+      ...Array.from({ length: completedStops }, (_, i) => previous[i] || copy('stop', { n: i + 1 })),
       pickupAddress(activeJob),
     ]);
     setCompletedStops(count => count + 1);
@@ -946,7 +946,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     const upcoming = activeQueue.slice(1);
     if (skip && !upcoming.some(job => job.id === skip.id)) return;
     if (!skip && (!shouldUseDistanceMatrix(upcoming.length) || activeQueue.length > getRouteStopLimit())) {
-      Alert.alert('Route unchanged', 'Re-optimization requires at least two upcoming stops within the route limit.');
+      Alert.alert(copy('unchanged'), copy('needTwo'));
       return;
     }
     routeCalculationInFlightRef.current = true;
@@ -961,14 +961,14 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         setActiveJob(null);
         setRouteInfo(null);
         setRouteMetrics(null);
-        Alert.alert('Pickup changed', 'Checking your assigned pickups again.');
+        Alert.alert(copy('changed'), copy('recheck'));
         retryRestore();
         return;
       }
       if (ownership === 'assigned' || (!skip && ownership !== 'valid')) {
-        Alert.alert('Route unchanged', ownership === 'assigned'
-          ? 'An assigned pickup cannot be skipped or reordered.'
-          : 'A pickup is no longer available. Check the remaining stops before re-optimizing.');
+        Alert.alert(copy('unchanged'), ownership === 'assigned'
+          ? copy('locked')
+          : copy('missing'));
         return;
       }
       if (skip) {
@@ -990,12 +990,12 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         setLegs(previous => previous.filter(leg => leg.id === activeJob.id));
         selectAlgorithmMode(mode);
         setShowFullQueueRoute(appState === 'navigating');
-        showToast('Upcoming stops reordered');
+        showToast(copy('reordered'));
         setOverviewOpen(false);
       }
     } catch (error) {
-      if (shouldNotifyBillableApiError(error)) Alert.alert('Google API cost protection', String(error));
-      else Alert.alert('Route unchanged', 'Could not verify or update your route. Please retry.');
+      if (shouldNotifyBillableApiError(error)) Alert.alert(copy('budget'), copy('blocked'));
+      else Alert.alert(copy('unchanged'), copy('editError'));
     } finally {
       routeCalculationInFlightRef.current = false;
       setEditingRoute(false);
@@ -1079,7 +1079,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
           style={{ position: 'absolute', top: insets.top + (guiding ? 168 : 12), left: 16, backgroundColor: '#334155', borderRadius: 16, padding: 12 }}
           onPress={() => setLocationAttempt(value => value + 1)}
         >
-          <Text style={{ color: '#FFF' }}>Waiting for GPS · Retry</Text>
+          <Text style={{ color: '#FFF' }}>{copy('gpsRetry')}</Text>
         </TouchableOpacity>
       )}
       {routeFailed && onTrip && (
@@ -1088,7 +1088,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
             left: 16, backgroundColor: '#7C2D12', borderRadius: 18, padding: 12 }}
           onPress={() => { setRouteFailed(false); setRouteRetry(value => value + 1); }}
         >
-          <Text style={{ color: '#FFF', fontWeight: '700' }}>Route unavailable · Retry</Text>
+          <Text style={{ color: '#FFF', fontWeight: '700' }}>{copy('routeRetry')}</Text>
         </TouchableOpacity>
       )}
       {overviewOpen && onTrip && !hasPendingWeightConfirmation && (
@@ -1099,8 +1099,8 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
           busy={editingRoute}
           onClose={() => setOverviewOpen(false)}
           onFocus={focusRoute}
-          onSkip={job => Alert.alert('Skip pickup?', pickupAddress(job), [
-            { text: 'Cancel' }, { text: 'Skip', onPress: () => void editQueue(algorithmMode, job) },
+          onSkip={job => Alert.alert(copy('skipQuestion'), pickupAddress(job), [
+            { text: t('common.cancel') }, { text: copy('skip'), onPress: () => void editQueue(algorithmMode, job) },
           ])}
           onOptimize={() => void editQueue(algorithmMode)}
         />
@@ -1166,10 +1166,10 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       <View style={[styles.topRightButtons, guiding ? { bottom: insets.bottom + 240, right: 14 } : { top: 60 + insets.top }]}>
         {appState !== 'driving' && (
           <>
-            <TouchableOpacity style={[styles.floatingCircleBtn, { backgroundColor: colors.card }]} onPress={handleMapTypeToggle}>
+            <TouchableOpacity style={[styles.floatingCircleBtn, { backgroundColor: colors.card }]} accessibilityLabel={copy('layers')} onPress={handleMapTypeToggle}>
               <Ionicons name="layers" size={24} color={colors.text} />
             </TouchableOpacity>
-            <TouchableOpacity style={[styles.floatingCircleBtn, { backgroundColor: colors.card }]} onPress={() => {
+            <TouchableOpacity accessibilityLabel={copy('center')} style={[styles.floatingCircleBtn, { backgroundColor: colors.card }]} onPress={() => {
               if (map) {
                 map.animateToRegion(region, 500);
               }
@@ -1180,7 +1180,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         )}
 
         {!guiding && (appState === 'driving' || appState === 'arrived') && !hasPendingWeightConfirmation && (
-          <TouchableOpacity accessibilityLabel="Route overview" style={[styles.floatingCircleBtn, { backgroundColor: colors.card }]} onPress={() => setOverviewOpen(true)}>
+          <TouchableOpacity accessibilityLabel={copy('overview')} style={[styles.floatingCircleBtn, { backgroundColor: colors.card }]} onPress={() => setOverviewOpen(true)}>
             <Ionicons name="list" size={26} color={colors.text} />
           </TouchableOpacity>
         )}
@@ -1224,7 +1224,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
             }}
           >
             <Text style={[styles.searchButtonText, { color: colors.textInverse }]}>
-              {assignmentUncertain ? 'Retry checking assignment' : outsideRadius ? 'Pickup beyond 10 km · Retry' : failed ? 'Retry restoring pickups' : 'Checking pickups…'}
+              {assignmentUncertain ? copy('retryClaim') : outsideRadius ? copy('tooFar') : failed ? copy('restore') : copy('checking')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -1239,7 +1239,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
               style={styles.searchButtonGradient}
             >
               <Ionicons name="search" size={20} color={colors.textInverse} style={{ marginRight: 8 }} />
-              <Text style={[styles.searchButtonText, { color: colors.textInverse }]}>{t('collector.searchNow') || 'Find Jobs'}</Text>
+              <Text style={[styles.searchButtonText, { color: colors.textInverse }]}>{t('collector.searchNow')}</Text>
             </LinearGradient>
           </TouchableOpacity>
         </View>
@@ -1293,14 +1293,14 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
             onPress={() => setShowContributorListModal(true)}
             style={{ flex: 1, paddingVertical: 14, borderRadius: 14, alignItems: 'center', borderWidth: 1, borderColor: colors.primary }}
           >
-            <Text style={{ color: colors.primary, fontWeight: '800' }}>List ({availableJobs.length})</Text>
+            <Text style={{ color: colors.primary, fontWeight: '800' }}>{copy('list')} ({availableJobs.length})</Text>
           </TouchableOpacity>
           {activeQueue.length > 0 && (
             <TouchableOpacity
               onPress={handleStartRoute}
               style={{ flex: 1.4, paddingVertical: 14, borderRadius: 14, alignItems: 'center', backgroundColor: colors.primary }}
             >
-              <Text style={{ color: colors.textInverse, fontWeight: '800', textAlign: 'center' }}>Navigate All ({activeQueue.length})</Text>
+              <Text style={{ color: colors.textInverse, fontWeight: '800', textAlign: 'center' }}>{copy('navigateAll', { n: activeQueue.length })}</Text>
             </TouchableOpacity>
           )}
           <TouchableOpacity onPress={handleEndSearch} style={{ paddingVertical: 14, paddingHorizontal: 12, justifyContent: 'center' }}>
@@ -1367,13 +1367,15 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
           green={algorithmMode === 'green'}
           address={activeJob ? pickupAddress(activeJob) : ''}
           onOverview={() => setOverviewOpen(true)}
-          onExit={() => Alert.alert('Exit guidance?', 'This pickup will stay assigned to you.', [
-            { text: 'Keep driving', style: 'cancel' },
-            { text: 'Exit', onPress: () => setAppState('navigating') },
+          onExit={() => Alert.alert(copy('exitQuestion'), copy('keepJob'), [
+            { text: copy('keepDriving'), style: 'cancel' },
+            { text: copy('exit'), onPress: () => setAppState('navigating') },
           ])}
-          nextTurn={routeFailed ? { ...awaitingDirections, instruction: 'Route unavailable', subInstruction: 'Retry to update directions' } : nextTurn}
+          nextTurn={routeFailed ? { ...awaitingDirections, instruction: copy('noRoute'), subInstruction: copy('update') } : nextTurn.instruction ? nextTurn : {
+            ...awaitingDirections, instruction: copy('directions'), subInstruction: copy('finding'),
+          }}
           nextStepInstruction={routeStepsRef.current.length > currentStepIndexRef.current + 1
-            ? stripHtml(routeStepsRef.current[currentStepIndexRef.current + 1].html_instructions || 'Arrive')
+            ? stripHtml(routeStepsRef.current[currentStepIndexRef.current + 1].html_instructions || copy('arrive'))
             : undefined}
           routeInfo={routeInfo}
           northUp={northUp}
@@ -1457,13 +1459,13 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         onOptimizeRoute={(mode) => {
           setIsEcoBotOpen(false);
           if (onTrip && !hasPendingWeightConfirmation) void editQueue(mode);
-          else if (onTrip) Alert.alert('Weight confirmation pending', 'Finish the current pickup before editing this route.');
+          else if (onTrip) Alert.alert(copy('pending'), copy('finishFirst'));
           else selectAlgorithmMode(mode);
         }}
         onMarkArrived={() => {
           setIsEcoBotOpen(false);
           if (appState === 'driving') handleArrived();
-          else showToast(appState === 'arrived' ? 'Already at pickup' : 'Start navigation first');
+          else showToast(appState === 'arrived' ? copy('already') : copy('startFirst'));
         }}
       />
     </SafeAreaView>

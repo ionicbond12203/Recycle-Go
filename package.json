@@ -11,7 +11,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test:cost-guard": "node --experimental-strip-types tests/googleApiCostGuard.test.ts && node --experimental-strip-types tests/googleApiKillSwitch.test.ts && node --experimental-strip-types tests/routeCostPolicy.test.ts",
-    "test:collector-domain": "node --experimental-strip-types tests/collectorJobMapper.test.ts && node --experimental-strip-types tests/collectorPickup.test.ts",
+    "test:collector-domain": "node --experimental-strip-types tests/collectorJobMapper.test.ts && node --experimental-strip-types tests/collectorPickup.test.ts && node --experimental-strip-types tests/collectorTranslations.test.ts",
     "test:classification": "node --experimental-strip-types tests/materialClassification.test.ts",
     "test:contributor-agent": "node --experimental-strip-types tests/contributorAgent.test.ts",
     "test:identity": "node --experimental-strip-types tests/profileIdentity.test.ts",

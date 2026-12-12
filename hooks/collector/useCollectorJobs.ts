@@ -1,3 +1,4 @@
+import { useCollectorText } from './useCollectorText';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
@@ -20,6 +21,7 @@ interface UseCollectorJobsOptions {
 export function useCollectorJobs({
   collectorId, setActiveJob, setAvailableJobs, setActiveQueue, snapshot, onRestore,
 }: UseCollectorJobsOptions) {
+  const copy = useCollectorText();
   const [restoredId, setRestoredId] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const [outsideRadius, setOutsideRadius] = useState(false);
@@ -89,10 +91,10 @@ export function useCollectorJobs({
       ? AsyncStorage.setItem(key, value)
       : AsyncStorage.removeItem(key)
     ).catch(() => {
-      Alert.alert('Storage unavailable', 'Your route could not be saved on this device.');
+      Alert.alert(copy('storage'), copy('saveError'));
     });
     return writes.current;
-  }, [collectorId]);
+  }, [collectorId, copy]);
   useEffect(() => {
     if (ready) void persist(serialized);
   }, [persist, ready, serialized]);

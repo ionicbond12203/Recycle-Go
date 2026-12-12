@@ -1,3 +1,5 @@
+import { useLanguage } from '../../contexts/LanguageContext';
+import { useCollectorText } from '../../hooks/collector/useCollectorText';
 import { collectorStyles as ui } from '../../components/collector/collectorStyles';
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
@@ -15,6 +17,8 @@ export default function EarningsScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const { colors, isDark } = useTheme();
+  const { language } = useLanguage();
+  const copy = useCollectorText();
   const insets = useSafeAreaInsets();
   const [totalWeight, setTotalWeight] = useState(0);
   const [history, setHistory] = useState<Transaction[]>([]);
@@ -111,7 +115,7 @@ export default function EarningsScreen() {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: currentTheme.background }]} edges={['top']}>
       <View style={[styles.header, { backgroundColor: currentTheme.headerBg, borderBottomColor: isDark ? 'rgba(255,255,255,0.05)' : 'transparent' }]}>
-        <Text style={[styles.headerTitle, { color: currentTheme.textPrimary }]}>IMPACT DASHBOARD</Text>
+        <Text style={[styles.headerTitle, { color: currentTheme.textPrimary }]}>{copy('dashboard')}</Text>
         <View style={[styles.historyBtn, { backgroundColor: isDark ? '#1E1E1E' : '#F1F5F9' }]}>
           <MaterialCommunityIcons name="leaf-circle" size={24} color={currentTheme.accent} />
         </View>
@@ -127,12 +131,12 @@ export default function EarningsScreen() {
         >
           <View style={styles.cardContent}>
             <View style={styles.balanceSection}>
-              <Text style={[styles.cardLabel, { color: currentTheme.cardLabel }]}>LIFETIME ENVIRONMENTAL IMPACT</Text>
+              <Text style={[styles.cardLabel, { color: currentTheme.cardLabel }]}>{copy('lifetime')}</Text>
               <View style={styles.balanceRow}>
                 <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.balanceAmount, { color: currentTheme.cardText }]}>{(totalWeight * GameMechanics.POINTS.CO2_PER_KG).toFixed(1)}</Text>
-                <Text style={[styles.currencySymbol, { color: isDark ? 'rgba(0,0,0,0.7)' : 'rgba(255,255,255,0.9)', fontSize: 18 }]}>KG CO2</Text>
+                <Text style={[styles.currencySymbol, { color: isDark ? 'rgba(0,0,0,0.7)' : 'rgba(255,255,255,0.9)', fontSize: 18 }]}>kg CO₂</Text>
               </View>
-              <Text style={[styles.cardLabel, { color: currentTheme.cardLabel, marginTop: 4 }]}>SAVED FROM ATMOSPHERE</Text>
+              <Text style={[styles.cardLabel, { color: currentTheme.cardLabel, marginTop: 4 }]}>{copy('atmosphere')}</Text>
             </View>
 
             <View style={[styles.impactBadgeIcon, { backgroundColor: 'rgba(255,255,255,0.2)' }]}>
@@ -146,20 +150,20 @@ export default function EarningsScreen() {
           <View style={[styles.statBox, { backgroundColor: currentTheme.cardBg, borderColor: currentTheme.border }]}>
             <MaterialCommunityIcons name="scale-balance" size={22} color={currentTheme.accent} style={{ marginBottom: 8 }} />
             <Text style={[styles.statValue, { color: currentTheme.accent }]}>{totalWeight.toFixed(1)}kg</Text>
-            <Text style={[styles.statLabel, { color: currentTheme.textSecondary }]}>Total Recycled</Text>
+            <Text style={[styles.statLabel, { color: currentTheme.textSecondary }]}>{copy('recycled')}</Text>
           </View>
           <View style={[styles.statBox, { backgroundColor: currentTheme.cardBg, borderColor: currentTheme.border }]}>
             <MaterialCommunityIcons name="lightning-bolt" size={22} color={currentTheme.accent} style={{ marginBottom: 8 }} />
             <Text style={[styles.statValue, { color: currentTheme.accent }]}>{history.length}</Text>
-            <Text style={[styles.statLabel, { color: currentTheme.textSecondary }]}>Collections</Text>
+            <Text style={[styles.statLabel, { color: currentTheme.textSecondary }]}>{copy('collections')}</Text>
           </View>
         </View>
 
         <View style={styles.activitySection}>
           <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { color: currentTheme.textPrimary }]}>Collection History</Text>
+            <Text style={[styles.sectionTitle, { color: currentTheme.textPrimary }]}>{copy('history')}</Text>
             {history.length > 5 && <TouchableOpacity hitSlop={8} onPress={() => setShowAllHistory(prev => !prev)}>
-              <Text style={[styles.viewAllText, { color: currentTheme.accent }]}>{showAllHistory ? 'Show Less' : 'View All'}</Text>
+              <Text style={[styles.viewAllText, { color: currentTheme.accent }]}>{showAllHistory ? copy('less') : copy('all')}</Text>
             </TouchableOpacity>}
           </View>
 
@@ -172,17 +176,16 @@ export default function EarningsScreen() {
                 </View>
               </View>
 
-              <Text style={[styles.emptyTitle, { color: currentTheme.textPrimary }]}>No Collections Yet</Text>
+              <Text style={[styles.emptyTitle, { color: currentTheme.textPrimary }]}>{copy('empty')}</Text>
               <Text style={[styles.emptyDesc, { color: currentTheme.textSecondary }]}>
-                Start accepting recycling requests to see your environmental impact grow here.
-              </Text>
+                {copy('emptyHelp')}</Text>
 
               <TouchableOpacity
                 style={[styles.startCollectingBtn, { backgroundColor: currentTheme.accent }]}
                 onPress={handleStartCollecting}
                 activeOpacity={0.9}
               >
-                <Text style={[styles.startCollectingText, { color: isDark ? '#000000' : '#FFFFFF' }]}>Start Collecting</Text>
+                <Text style={[styles.startCollectingText, { color: isDark ? '#000000' : '#FFFFFF' }]}>{copy('begin')}</Text>
               </TouchableOpacity>
             </View>
           ) : (
@@ -193,15 +196,15 @@ export default function EarningsScreen() {
                     <MaterialCommunityIcons name="check-circle-outline" size={24} color={currentTheme.accent} />
                   </View>
                   <View style={styles.itemDetails}>
-                    <Text style={[styles.itemTitle, { color: currentTheme.textPrimary }]}>{item.weight_kg}kg Collection</Text>
+                    <Text style={[styles.itemTitle, { color: currentTheme.textPrimary }]}>{copy('collection', { n: item.weight_kg })}</Text>
                     <Text style={[styles.itemSub, { color: currentTheme.textSecondary }]}>
-                      {new Date(item.created_at).toLocaleDateString()} • Verified pickup
+                      {new Date(item.created_at).toLocaleDateString(language)} · {copy('receipt')}
                     </Text>
                   </View>
                   <View style={styles.itemAmountWrapper}>
-                    <Text style={[styles.itemAmount, { color: currentTheme.accent }]}>+ {Math.round(item.weight_kg * 10)} pts</Text>
+                    <Text style={[styles.itemAmount, { color: currentTheme.accent }]}>+ {Math.round(item.weight_kg * 10)} {copy('points')}</Text>
                     <View style={[styles.statusBadge, { backgroundColor: currentTheme.iconBg }]}>
-                      <Text style={[styles.statusText, { color: currentTheme.accent }]}>VERIFIED</Text>
+                      <Text style={[styles.statusText, { color: currentTheme.accent }]}>{copy('verified')}</Text>
                     </View>
                   </View>
                 </View>
