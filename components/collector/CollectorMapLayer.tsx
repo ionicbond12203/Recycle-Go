@@ -12,18 +12,17 @@ import type { CollectorAppState, Job, MapType } from '../../types';
 import type { AlgorithmMode, Coordinate, DirectionsLeg, NavigationMode } from '../../types/collector';
 import { collectorHomeStyles as styles } from './collectorHomeStyles';
 
-const guidanceStyle = [
-  { elementType: 'geometry', stylers: [{ color: '#203651' }] },
-  { elementType: 'labels.text.fill', stylers: [{ color: '#d4e3f6' }] },
-  { elementType: 'labels.text.stroke', stylers: [{ color: '#16263e' }] },
+const lightGuidanceStyle = [
+  { elementType: 'geometry', stylers: [{ color: '#F1F3F5' }] },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#334155' }] },
+  { elementType: 'labels.text.stroke', stylers: [{ color: '#FFFFFF' }] },
   { featureType: 'poi', elementType: 'labels', stylers: [{ visibility: 'off' }] },
   { featureType: 'transit', stylers: [{ visibility: 'off' }] },
-  { featureType: 'poi.park', elementType: 'geometry', stylers: [{ color: '#194449' }] },
-  { featureType: 'road', elementType: 'geometry.fill', stylers: [{ color: '#47658a' }] },
-  { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: '#182d48' }] },
-  { featureType: 'road.arterial', elementType: 'geometry.fill', stylers: [{ color: '#5a78a1' }] },
-  { featureType: 'road.highway', elementType: 'geometry.fill', stylers: [{ color: '#897553' }] },
-  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#102239' }] },
+  { featureType: 'poi.park', elementType: 'geometry', stylers: [{ color: '#CDEBD5' }] },
+  { featureType: 'road', elementType: 'geometry.fill', stylers: [{ color: '#FFFFFF' }] },
+  { featureType: 'road', elementType: 'geometry.stroke', stylers: [{ color: '#CBD5E1' }] },
+  { featureType: 'road.highway', elementType: 'geometry.fill', stylers: [{ color: '#FFE2A8' }] },
+  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#B9DEFA' }] },
 ];
 
 function StopMarker({ job, index, selected, current, onPress }: {
@@ -217,7 +216,7 @@ export default function CollectorMapLayer({
         onReady(mapRef.current);
       }}
       mapType={guiding ? 'standard' : mapType}
-      customMapStyle={guiding ? guidanceStyle : []}
+      customMapStyle={guiding ? lightGuidanceStyle : []}
       showsBuildings={!guiding}
       provider={PROVIDER_GOOGLE}
       initialRegion={region}
@@ -260,7 +259,7 @@ export default function CollectorMapLayer({
           stops={routeStops}
           apiKey={googleMapsApiKey || ""}
           strokeWidth={guiding ? 8 : 5}
-          strokeColor={guiding ? '#54F6AB' : '#2E7D32'}
+          strokeColor={guiding ? '#047857' : '#2E7D32'}
           onRouteReady={onRouteReady}
           onRouteMetricsReady={onRouteMetricsReady}
           onRouteError={onRouteError}
@@ -283,7 +282,7 @@ export default function CollectorMapLayer({
           }
           apiKey={googleMapsApiKey || ""}
           strokeWidth={guiding ? 8 : 5}
-          strokeColor={guiding ? '#36DEFF' : colors.mapRoute}
+          strokeColor={guiding ? '#1D4ED8' : colors.mapRoute}
           mode="driving"
           onReady={(result) => {
             onRouteReady(result.response.routes[0].legs ?? []);
