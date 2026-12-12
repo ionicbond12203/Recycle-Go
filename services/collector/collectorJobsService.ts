@@ -43,10 +43,7 @@ async function loadJobs(
   const contributorIds = contributors.map((contributor) => contributor.id);
   if (contributorIds.length === 0) return [];
   const [profilesResult, materialsResult] = await Promise.all([
-    supabase
-      .from('profiles')
-      .select('id, contact_number, full_name, avatar_url')
-      .in('id', contributorIds),
+    supabase.rpc('pickup_contacts', { p_ids: contributorIds }),
     supabase
       .from('scanned_items')
       .select('contributor_id, material')
@@ -65,6 +62,12 @@ async function loadJobs(
     materials: (materialsResult.data ?? []) as ScannedMaterialRow[],
     maxDistanceMeters,
   });
+}
+
+export async function assignedContact(id: string): Promise<ProfileRow | null> {
+  const { data, error } = await supabase.rpc('pickup_contacts', { p_ids: [id] }).maybeSingle<ProfileRow>();
+  if (error) throw error;
+  return data;
 }
 
 export async function claimPickup(id: string, collectorId: string) {

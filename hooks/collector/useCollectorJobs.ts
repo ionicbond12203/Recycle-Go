@@ -3,7 +3,7 @@ import * as Location from 'expo-location';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { Alert } from 'react-native';
 import type { PickupRoute } from '../../domain/collector/pickupRoute';
-import { recoverPickupRoute, routeStorageKey } from '../../services/collector/collectorJobsService';
+import { assignedContact, recoverPickupRoute, routeStorageKey } from '../../services/collector/collectorJobsService';
 import { withPickupTimeout } from '../../services/collector/pickupTimeout';
 import type { Job } from '../../types';
 
@@ -25,6 +25,20 @@ export function useCollectorJobs({
   const restoreRef = useRef(onRestore);
   const writes = useRef(Promise.resolve());
   useEffect(() => { restoreRef.current = onRestore; }, [onRestore]);
+
+  // Phone numbers are only returned once the server has assigned the stop.
+  const currentId = snapshot.currentId;
+  useEffect(() => {
+    if (!collectorId || !currentId) return;
+    let live = true;
+    void withPickupTimeout(assignedContact(currentId)).then(contact => {
+      if (!live || !contact) return;
+      setActiveJob(job => job?.id === currentId
+        ? { ...job, phoneNumber: contact.contact_number ?? '' }
+        : job);
+    }).catch(error => console.warn('Pickup contact unavailable', error));
+    return () => { live = false; };
+  }, [collectorId, currentId, setActiveJob]);
 
   const resolveAddressForJob = useCallback(async (job: Job) => {
     try {

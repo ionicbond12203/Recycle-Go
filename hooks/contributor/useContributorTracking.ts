@@ -65,10 +65,10 @@ export function useContributorTracking({
       requestInFlight = true;
       try {
         const { data, error } = await supabase
-          .from('collectors')
+          .from('pickup_locations')
           .select('latitude, longitude')
           .eq('id', currentCollectorId)
-          .single();
+          .maybeSingle();
         if (error) {
           console.error('Error fetching collector location:', error);
           return;
@@ -87,7 +87,7 @@ export function useContributorTracking({
       .on('postgres_changes', {
         event: '*',
         schema: 'public',
-        table: 'collectors',
+        table: 'pickup_locations',
         filter: `id=eq.${currentCollectorId}`,
       }, (payload) => {
         const nextLocation = payload.new as Partial<ContributorLocation>;
@@ -114,10 +114,8 @@ export function useContributorTracking({
 
     const fetchCollectorProfile = async () => {
       const { data, error } = await supabase
-        .from('profiles')
-        .select('contact_number, full_name, avatar_url')
-        .eq('id', currentCollectorId)
-        .single();
+        .rpc('pickup_contacts', { p_ids: [currentCollectorId] })
+        .maybeSingle<{ contact_number: string | null; full_name: string | null; avatar_url: string | null }>();
       if (error) {
         console.error('Error fetching collector profile:', error);
         return;
