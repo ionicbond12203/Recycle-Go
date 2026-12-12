@@ -230,8 +230,9 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     setAlgoToggleWidth,
     setAlgoThumbX,
   } = useCollectorNavigation();
-  const { isChatOpen, setIsChatOpen, messages, handleSendMessage } = useCollectorChat(activeJob, collectorId);
-  const { balance, totalWeight } = useCollectorStats(collectorId);
+  const onTrip = appState === 'navigating' || appState === 'driving' || appState === 'arrived';
+  const { isChatOpen, setIsChatOpen, messages, handleSendMessage } = useCollectorChat(collectorId, onTrip ? activeJob?.id : undefined);
+  const { balance, totalWeight } = useCollectorStats();
   const {
     isWeightModalOpen,
     setIsWeightModalOpen,
@@ -264,7 +265,6 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     setShowSafetyTooltip,
   });
   const { updateSupabaseLocation } = useCollectorLocation({ collectorId, appState });
-  const onTrip = appState === 'navigating' || appState === 'driving' || appState === 'arrived';
   const { resolveAddressForJob, ready, failed, outsideRadius, retryRestore, saveBeforeHandoff } = useCollectorJobs({
     collectorId,
     setActiveJob,

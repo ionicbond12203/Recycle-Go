@@ -14,6 +14,8 @@
  */
 
 import { Ionicons } from '@expo/vector-icons';
+import { useAuth } from '../../contexts/AuthContext';
+import { CollectorStatsContext, useAccountStats } from '../../hooks/collector/useCollectorStats';
 import { Tabs } from 'expo-router';
 import React from 'react';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -37,10 +39,13 @@ import { useTheme } from '../../contexts/ThemeContext';
 export default function TabLayout() {
   const { colors, isDark } = useTheme();
   const { t } = useLanguage();
+  const { user } = useAuth();
+  const stats = useAccountStats(user?.id);
   const insets = useSafeAreaInsets();
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={[]}>
+      <CollectorStatsContext.Provider value={stats}>
       <Tabs
         screenOptions={{
           headerShown: false,
@@ -111,6 +116,7 @@ export default function TabLayout() {
           }}
         />
       </Tabs>
+      </CollectorStatsContext.Provider>
     </SafeAreaView>
   );
 }

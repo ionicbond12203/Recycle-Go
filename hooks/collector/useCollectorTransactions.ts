@@ -62,7 +62,7 @@ export function useCollectorTransactions({ onConfirmed }: UseCollectorTransactio
     let active = true;
     let checking = false;
     const reconcile = async () => {
-      if (checking || !active || pendingId.current !== currentTransactionId) return;
+      if (AppState.currentState !== 'active' || checking || !active || pendingId.current !== currentTransactionId) return;
       checking = true;
       try {
         const { data, error } = await withPickupTimeout(supabase.from('transactions').select('*')
@@ -74,20 +74,21 @@ export function useCollectorTransactions({ onConfirmed }: UseCollectorTransactio
         checking = false;
       }
     };
+    const initialCheck = setTimeout(reconcile, 1500);
     const channel = supabase.channel('transaction-' + currentTransactionId)
       .on('postgres_changes', {
         event: 'UPDATE', schema: 'public', table: 'transactions', filter: 'id=eq.' + currentTransactionId,
       }, payload => {
         if (active) receive(payload.new as Transaction);
       })
-      .subscribe(status => { if (status === 'SUBSCRIBED') void reconcile(); });
-    void reconcile();
+      .subscribe(status => { if (status === 'SUBSCRIBED') { clearTimeout(initialCheck); void reconcile(); } });
     const timer = setInterval(reconcile, 15000);
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'active') void reconcile();
     });
     return () => {
       active = false;
+      clearTimeout(initialCheck);
       clearInterval(timer);
       subscription.remove();
       void supabase.removeChannel(channel);

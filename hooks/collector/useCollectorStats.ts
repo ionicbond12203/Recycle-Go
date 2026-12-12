@@ -1,32 +1,34 @@
-import { useEffect, useState } from 'react';
-import { supabase } from '../../lib/supabase';
+import { createContext, useContext, useEffect, useState } from 'react';
+import { useIsFocused } from '@react-navigation/native';
+import { watchHistory, watchStats, type CollectorStats } from '../../services/collector/collectorRealtime';
+import type { Transaction } from '../../types';
 
-export function useCollectorStats(collectorId: string | null) {
-  const [balance, setBalance] = useState(0);
-  const [totalWeight, setTotalWeight] = useState(0);
+const empty = { balance: 0, totalWeight: 0 };
+export const CollectorStatsContext = createContext<CollectorStats>(empty);
 
+// Owned by the tab layout, including when both dashboard screens are mounted.
+export function useAccountStats(id?: string) {
+  const [snapshot, setSnapshot] = useState<CollectorStats & { id: string }>();
   useEffect(() => {
-    if (!collectorId) return;
+    if (!id) return;
+    return watchStats(id, stats => {
+      setSnapshot(prev => prev?.id === id && prev.balance === stats.balance && prev.totalWeight === stats.totalWeight
+        ? prev : { ...stats, id });
+    });
+  }, [id]);
+  return snapshot && snapshot.id === id ? snapshot : empty;
+}
 
-    const fetchStats = async () => {
-      const { data } = await supabase.from('collectors').select('wallet_balance, total_weight').eq('id', collectorId).single();
-      if (data) {
-        setBalance(Number(data.wallet_balance || 0));
-        setTotalWeight(Number(data.total_weight || 0));
-      }
-    };
+export function useCollectorStats() {
+  return useContext(CollectorStatsContext);
+}
 
-    fetchStats();
-
-    const statsChannel = supabase.channel(`collector-stats-${collectorId}`)
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'collectors', filter: `id=eq.${collectorId}` }, (payload) => {
-        if (payload.new.wallet_balance !== undefined) setBalance(Number(payload.new.wallet_balance));
-        if (payload.new.total_weight !== undefined) setTotalWeight(Number(payload.new.total_weight));
-      })
-      .subscribe();
-
-    return () => { supabase.removeChannel(statsChannel); };
-  }, [collectorId]);
-
-  return { balance, totalWeight };
+export function useConfirmedHistory(id?: string) {
+  const focused = useIsFocused();
+  const [snapshot, setSnapshot] = useState<{ id: string; rows: Transaction[] }>();
+  useEffect(() => {
+    if (!id || !focused) return;
+    return watchHistory(id, rows => setSnapshot({ id, rows }));
+  }, [id, focused]);
+  return snapshot && snapshot.id === id ? snapshot.rows : [];
 }

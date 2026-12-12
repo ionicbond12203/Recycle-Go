@@ -10,8 +10,7 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { GameMechanics } from "../../constants/GameMechanics";
 import { useAuth } from "../../contexts/AuthContext";
 import { useTheme } from "../../contexts/ThemeContext";
-import { supabase } from "../../lib/supabase";
-import { Transaction } from "../../types";
+import { useCollectorStats, useConfirmedHistory } from '../../hooks/collector/useCollectorStats';
 
 export default function EarningsScreen() {
   const router = useRouter();
@@ -20,8 +19,8 @@ export default function EarningsScreen() {
   const { language } = useLanguage();
   const copy = useCollectorText();
   const insets = useSafeAreaInsets();
-  const [totalWeight, setTotalWeight] = useState(0);
-  const [history, setHistory] = useState<Transaction[]>([]);
+  const { totalWeight } = useCollectorStats();
+  const history = useConfirmedHistory(user?.id);
   const [showAllHistory, setShowAllHistory] = useState(false);
 
   const currentTheme = {
@@ -32,81 +31,6 @@ export default function EarningsScreen() {
     cardText: colors.textInverse, cardLabel: colors.textInverse,
     glowColor: colors.primary, glowOpacity: 0.12,
   };
-
-  React.useEffect(() => {
-    if (!user) return;
-
-    const fetchBalance = async () => {
-      const { data } = await supabase.from('collectors').select('total_weight').eq('id', user.id).single();
-      if (data) {
-        setTotalWeight(Number(data.total_weight || 0));
-      }
-    };
-
-    const fetchHistory = async () => {
-      // Receipts have no contributor FK. A later pickup can also have a different address.
-      const { data, error } = await supabase.from('transactions')
-        .select('*')
-        .eq('collector_id', user.id)
-        .eq('status', 'confirmed')
-        .order('created_at', { ascending: false })
-        .limit(50);
-
-      if (error) {
-        console.warn('Unable to load confirmed pickups', error.message);
-        return;
-      }
-      setHistory(data);
-    };
-
-    fetchBalance();
-    fetchHistory();
-
-    // 1. Listen for balance updates
-    const collectorChannel = supabase.channel(`collector-balance-${user.id}`)
-      .on('postgres_changes', {
-        event: 'UPDATE',
-        schema: 'public',
-        table: 'collectors',
-        filter: `id=eq.${user.id}`
-      }, (payload) => {
-        if (payload.new.total_weight !== undefined) {
-          setTotalWeight(Number(payload.new.total_weight));
-        }
-      })
-      .subscribe();
-
-    // 2. Listen for new confirmed transactions
-    const transactionChannel = supabase.channel(`collector-transactions-${user.id}`)
-      .on('postgres_changes', {
-        event: 'INSERT',
-        schema: 'public',
-        table: 'transactions',
-        filter: `collector_id=eq.${user.id}`
-      }, (payload) => {
-        if (payload.new.status === 'confirmed') {
-          fetchBalance();
-          fetchHistory();
-        }
-      })
-      .on('postgres_changes', {
-        event: 'UPDATE',
-        schema: 'public',
-        table: 'transactions',
-        filter: `collector_id=eq.${user.id}`
-      }, (payload) => {
-        if (payload.new.status === 'confirmed') {
-          fetchBalance();
-          fetchHistory();
-        }
-      })
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(collectorChannel);
-      supabase.removeChannel(transactionChannel);
-    };
-  }, [user]);
 
   const handleStartCollecting = () => {
     router.navigate('/(tabs)/home');
