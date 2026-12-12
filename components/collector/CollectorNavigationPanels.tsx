@@ -137,6 +137,8 @@ interface InternalDrivingOverlayProps {
   nextTurn: NextTurn;
   nextStepInstruction?: string;
   routeInfo: RouteInfo | null;
+  northUp: boolean;
+  onCompass: () => void;
   onRecenter: () => void;
   onArrived: () => void;
 }
@@ -149,9 +151,13 @@ export function InternalDrivingOverlay({
   nextTurn,
   nextStepInstruction,
   routeInfo,
+  northUp,
+  onCompass,
   onRecenter,
   onArrived,
 }: InternalDrivingOverlayProps) {
+  const eta = routeInfo && new Date(Date.now() + 60000 * routeInfo.duration)
+    .toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   return (
     <>
       <View style={[styles.topNavContainer, { paddingTop: topInset }]}>
@@ -162,15 +168,14 @@ export function InternalDrivingOverlay({
               <Text style={styles.instructionMain} numberOfLines={2}>{nextTurn.instruction}</Text>
               <Text style={styles.instructionSub} numberOfLines={1}>{nextTurn.distance} • {nextTurn.subInstruction}</Text>
             </View>
-            <TouchableOpacity style={styles.micButton}><Ionicons name="mic" size={24} color="#333" /></TouchableOpacity>
           </View>
           {nextStepInstruction && (
-            <View style={styles.thenBanner}><Text style={styles.thenText}>Next: {nextStepInstruction}</Text></View>
+            <View style={styles.thenBanner}><Text numberOfLines={1} style={styles.thenText}>Next · {nextStepInstruction}</Text></View>
           )}
         </View>
       </View>
       <View style={[styles.floatingRightButtons, { top: topInset + 180 }]}>
-        <TouchableOpacity style={styles.floatingCircleBtn}><MaterialCommunityIcons name="compass-outline" size={26} color="#333" /></TouchableOpacity>
+        <TouchableOpacity accessibilityLabel={northUp ? 'Follow heading' : 'Point north'} style={styles.floatingCircleBtn} onPress={onCompass}><MaterialCommunityIcons name={northUp ? 'compass' : 'compass-outline'} size={26} color="#333" /></TouchableOpacity>
       </View>
       <View style={[styles.recenterButtonPos, { bottom: 160 + bottomInset }]}>
         <TouchableOpacity style={styles.recenterButton} onPress={onRecenter}>
@@ -186,8 +191,8 @@ export function InternalDrivingOverlay({
       }]}>
         <View style={[styles.bottomSheetContent, { flex: 1, alignItems: 'flex-start', justifyContent: 'center' }]}>
           <View style={styles.bottomStats}>
-            <Text style={[styles.bottomTimeBig, { color: colors.primary }]}>{routeInfo ? Math.ceil(routeInfo.duration) : 0} min</Text>
-            <Text style={[styles.bottomTimeSmall, { color: colors.textSecondary }]}>{routeInfo ? routeInfo.distance.toFixed(1) : 0} km remaining</Text>
+            <Text style={[styles.bottomTimeBig, { color: colors.primary }]}>{routeInfo ? Math.ceil(routeInfo.duration) + ' min' : '—'}</Text>
+            <Text style={[styles.bottomTimeSmall, { fontSize: 12, textAlign: 'center', color: colors.textSecondary }]}>{routeInfo ? routeInfo.distance.toFixed(1) + ' km · ETA ' + eta : 'Awaiting route'}</Text>
           </View>
         </View>
         <TouchableOpacity style={[styles.arrivedButtonSmall, { backgroundColor: colors.primary }]} onPress={onArrived}>

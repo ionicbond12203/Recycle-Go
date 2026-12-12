@@ -16,6 +16,8 @@ export interface NextTurn {
 
 export interface RouteStep {
   html_instructions: string;
+  duration?: { value: number };
+  start_location?: { lat: number; lng: number };
   distance: {
     text: string;
     value: number;

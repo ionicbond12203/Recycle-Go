@@ -1,3 +1,5 @@
+import { drivingProgress } from '../domain/collector/driving.ts';
+import { getIconForManeuver, stripHtml } from '../hooks/collector/collectorNavigationHelpers.ts';
 import assert from 'node:assert/strict';
 import { checkQueueOwnership, orderedStops, remainingTrip, isRoutingTestStop, parsePickupWeight, pickupAddress, pickupName, readPickupRoute, restoreOrder, routeSelection, stopProgress } from '../domain/collector/pickupRoute.ts';
 import { receiptPhase, reviewWeight } from '../domain/collector/weightReview.ts';
@@ -11,6 +13,20 @@ assert.equal(pickupName({ contributorName: 'Contributor' }, '贡献者'), '贡�
 assert.equal(pickupName({ contributorName: ' Mia ' }, 'Contributor'), 'Mia');
 assert.equal(pickupAddress({ address: 'Tap to view address', latitude: 2.25, longitude: 102.33 }), '2.25000, 102.33000');
 assert.equal(pickupAddress({ address: '  Main St ', latitude: 2.25, longitude: 102.33 }), 'Main St');
+
+assert.equal(stripHtml('Head <b>north</b><div>towards A &amp; B</div>'), 'Head north towards A & B');
+assert.equal(getIconForManeuver('uturn-left'), 'arrow-u-left-top');
+assert.equal(getIconForManeuver('roundabout-right'), 'rotate-right');
+const steps = [1, 2].map(n => ({
+  html_instructions: 'Continue', distance: { text: '120 m', value: 120 }, duration: { value: 60 },
+  start_location: { lat: 0, lng: (n - 1) / 1000 }, end_location: { lat: 0, lng: n / 1000 },
+}));
+const halfway = drivingProgress(steps, 0, { latitude: 0, longitude: 0.0005 })!;
+assert.equal(halfway.turnMeters, 60);
+assert.equal(halfway.distance, 0.18);
+assert.ok(Math.abs(halfway.duration - 1.5) < 0.01);
+assert.equal(drivingProgress(steps, 0, { latitude: 0, longitude: 0.001 })?.index, 1);
+assert.equal(drivingProgress([], 0, { latitude: 0, longitude: 0.001 }), null);
 
 const first = { id: 'a' };
 const second = { id: 'b' };

@@ -5,6 +5,7 @@ import { decodePolyline } from '../../lib/greenRouting';
 import type { Coordinate } from '../../types/collector';
 
 interface GuardedDirectionsPolylineProps extends DirectionsRequest {
+  retry?: number;
   apiKey: string;
   strokeWidth: number;
   strokeColor: string;
@@ -13,6 +14,7 @@ interface GuardedDirectionsPolylineProps extends DirectionsRequest {
 }
 
 export default function GuardedDirectionsPolyline({
+  retry,
   origin,
   destination,
   waypoints,
@@ -68,7 +70,7 @@ export default function GuardedDirectionsPolyline({
   // The serialized key is intentionally the request identity. Callback identity
   // changes must not create new billable route work.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requestKey, apiKey]);
+  }, [requestKey, apiKey, retry]);
 
   if (coordinates.length < 2) return null;
   return (

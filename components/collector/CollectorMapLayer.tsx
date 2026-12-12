@@ -52,6 +52,8 @@ interface CollectorMapLayerProps {
   activeQueue: Job[];
   completedStops: number;
   algorithmMode: AlgorithmMode;
+  onPan: () => void;
+  retry: number;
   heading: number;
   panelHeight: number;
   googleMapsApiKey: string;
@@ -143,6 +145,8 @@ export default function CollectorMapLayer({
   activeQueue,
   completedStops,
   algorithmMode,
+  onPan,
+  retry,
   heading,
   panelHeight,
   googleMapsApiKey,
@@ -170,6 +174,7 @@ export default function CollectorMapLayer({
   );
   const routeKey = [
     activeJob?.id || 'route',
+    retry,
     JSON.stringify(routeStops),
     algorithmMode,
     routeOrigin.latitude.toFixed(5),
@@ -179,10 +184,13 @@ export default function CollectorMapLayer({
       : 'active-leg',
   ].join(':');
 
+  const latestKey = React.useRef(routeKey);
+  latestKey.current = routeKey;
   return (
     <MapView
       ref={mapRef}
       style={[styles.map, { bottom: arrived ? arrivalHeight : appState === 'request_received' || appState === 'navigating' ? Math.min(panelHeight, height * 0.72) : 0 }]}
+      onPanDrag={onPan}
       onMapReady={focusPickup}
       mapType={mapType}
       provider={PROVIDER_GOOGLE}
@@ -217,6 +225,7 @@ export default function CollectorMapLayer({
         ))}
       {(appState === 'navigating' || appState === 'driving' || appState === 'arrived') && activeJob && algorithmMode === 'green' && routeStops.length > 0 && (
         <GreenRoutePolyline
+          key={activeJob.id}
           routeKey={routeKey}
           origin={routeOrigin}
           stops={routeStops}
@@ -230,6 +239,8 @@ export default function CollectorMapLayer({
       )}
       {(appState === 'navigating' || appState === 'driving' || appState === 'arrived') && activeJob && algorithmMode === 'standard' && (
         <GuardedDirectionsPolyline
+          key={activeJob.id}
+          retry={retry}
           origin={routeOrigin}
           destination={
             routeStops.length > 1
@@ -250,6 +261,7 @@ export default function CollectorMapLayer({
             // Compute path-sampled elevation for consistent measurement with Green mode
             if (googleMapsApiKey && result.coordinates?.length > 1) {
               fetchElevationGain(result.coordinates, googleMapsApiKey).then(elevGain => {
+                if (latestKey.current !== routeKey) return;
                 onRouteMetricsReady({
                   distance: result.distance * 1000,
                   duration: result.duration * 60,

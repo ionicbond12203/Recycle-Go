@@ -44,11 +44,11 @@ import { useCollectorTransactions } from '../../hooks/collector/useCollectorTran
 import { getHaversineDistance, Point, RouteMetrics, solveRealTSP } from '../../lib/algorithms';
 import { setBackgroundCollectorId, startBackgroundLocationTracking, stopBackgroundLocationTracking } from '../../lib/backgroundLocation';
 import {
-  fetchGoogleDirections,
   getRouteStopLimit,
   shouldNotifyBillableApiError,
   shouldUseDistanceMatrix,
 } from '../../lib/googleApiCostGuard';
+import { drivingProgress } from '../../domain/collector/driving';
 import { shouldRefreshRoute } from '../../lib/routeRefreshPolicy';
 import { type PickupIssue, type StoredLeg, orderedStops, remainingTrip, pickupAddress, isRoutingTestStop, routeSelection, stopProgress } from '../../domain/collector/pickupRoute';
 import { withPickupTimeout } from '../../services/collector/pickupTimeout';
@@ -134,6 +134,10 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [editingRoute, setEditingRoute] = useState(false);
   const followCamera = useRef(true);
+  const northUpRef = useRef(false);
+  const [northUp, setNorthUp] = useState(false);
+  const [routeFailed, setRouteFailed] = useState(false);
+  const [routeRetry, setRouteRetry] = useState(0);
   const [completedStops, setCompletedStops] = useState(0);
   const [arrivalHeight, setArrivalHeight] = useState(0);
   const [issue, setIssue] = useState<PickupIssue>();
@@ -198,7 +202,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   }, []);
   const [showInnovationModal, setShowInnovationModal] = useState(false);
   const handleBillableRouteError = React.useCallback((error: unknown) => {
-    console.error('Billable route request failed:', error);
+    console.warn('Route request failed', error);
     if (shouldNotifyBillableApiError(error)) {
       Alert.alert(
         'Google API cost protection',
@@ -206,6 +210,10 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       );
     }
   }, []);
+  const onRouteError = React.useCallback((error: unknown) => {
+    setRouteFailed(true);
+    handleBillableRouteError(error);
+  }, [handleBillableRouteError]);
   const {
     algorithmMode,
     algoToggleWidth,
@@ -585,11 +593,12 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         maybeUpdateDriverMarker(coordinate, now);
         maybeRefreshRouteOrigin(coordinate, now);
 
+        const bearing = smoothHeading(heading);
         if (followCamera.current && mapRef.current && now - lastCameraUpdateRef.current >= CAMERA_UPDATE_INTERVAL_MS) {
           lastCameraUpdateRef.current = now;
           mapRef.current.animateCamera({
             center: coordinate,
-            heading: smoothHeading(heading),
+            heading: northUpRef.current ? 0 : bearing,
             pitch: DRIVING_VIEW_CONFIG.pitch,
             zoom: DRIVING_VIEW_CONFIG.zoom,
             altitude: DRIVING_VIEW_CONFIG.altitude
@@ -597,7 +606,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         }
 
         maybeSyncCollectorLocation(coordinate, now);
-        checkProgress(latitude, longitude);
+        if (newLocation.coords.accuracy != null && newLocation.coords.accuracy <= 35) checkProgress(coordinate);
         checkArrivedThreshold(latitude, longitude);
       }
     );
@@ -640,59 +649,26 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     stop: stopLocationTracking,
   };
 
-  /**
-   * Checks if the user has reached the next step in the route.
-   * 
-   * Algorithm:
-   * 1. Get current target step end location.
-   * 2. Calculate distance between user and that point.
-   * 3. If < 40 meters, advance to next step.
-   * 4. Update UI with new instructions.
-   * 
-   * @param lat Current latitude
-   * @param lng Current longitude
-   */
-  const checkProgress = (lat: number, lng: number) => {
+  const checkProgress = (coordinate: Coordinate) => {
     const steps = routeStepsRef.current;
-    const index = currentStepIndexRef.current;
-
-    // Safety check: No route or finished
-    if (steps.length === 0 || index >= steps.length) return;
-
-    const currentStep = steps[index];
-    const distToTurn = getHaversineDistance(lat, lng, currentStep.end_location.lat, currentStep.end_location.lng);
-
-    // Threshold: 40 meters to consider "arrived" at a waypoint/turn
-    if (distToTurn < 40) {
-      const nextIndex = index + 1;
-      if (nextIndex < steps.length) {
-        currentStepIndexRef.current = nextIndex;
-        lastTurnDistanceRef.current = null;
-        lastTurnDistanceUpdateRef.current = 0;
-        const nextStep = steps[nextIndex];
-        setNextTurn({
-          instruction: stripHtml(nextStep.html_instructions),
-          subInstruction: nextStep.distance.text,
-          distance: nextStep.distance.text,
-          icon: getIconForManeuver(nextStep.maneuver)
-        });
-      } else {
-        // End of route
-        setNextTurn((prev: typeof nextTurn) => ({ ...prev, instruction: "Arriving at destination", icon: "flag" }));
-        handleArrived();
-      }
-    } else {
-      const now = Date.now();
-      const lastDistance = lastTurnDistanceRef.current;
-      const hasMeaningfulDistanceChange = lastDistance === null || Math.abs(lastDistance - distToTurn) >= TURN_DISTANCE_DELTA_M;
-      const canUpdateDistance = now - lastTurnDistanceUpdateRef.current >= TURN_DISTANCE_UPDATE_INTERVAL_MS;
-
-      if (hasMeaningfulDistanceChange && canUpdateDistance) {
-        lastTurnDistanceRef.current = distToTurn;
-        lastTurnDistanceUpdateRef.current = now;
-        setNextTurn((prev: typeof nextTurn) => ({ ...prev, distance: `${Math.round(distToTurn)} m` }));
-      }
-    }
+    const next = drivingProgress(steps, currentStepIndexRef.current, coordinate);
+    if (!next) return;
+    const previous = lastTurnDistanceRef.current;
+    const now = Date.now();
+    if (next.index === currentStepIndexRef.current && previous !== null &&
+        (Math.abs(previous - next.turnMeters) < TURN_DISTANCE_DELTA_M ||
+         now - lastTurnDistanceUpdateRef.current < TURN_DISTANCE_UPDATE_INTERVAL_MS)) return;
+    currentStepIndexRef.current = next.index;
+    lastTurnDistanceRef.current = next.turnMeters;
+    lastTurnDistanceUpdateRef.current = now;
+    const step = steps[next.index];
+    setNextTurn({
+      instruction: stripHtml(step.html_instructions),
+      distance: next.turnMeters >= 1000 ? (next.turnMeters / 1000).toFixed(1) + ' km' : next.turnMeters + ' m',
+      subInstruction: next.index === steps.length - 1 ? 'to pickup' : 'to next turn',
+      icon: getIconForManeuver(step.maneuver),
+    });
+    if (Number.isFinite(next.duration)) setRouteInfo({ distance: next.distance, duration: next.duration });
   };
 
   // --- Handlers ---
@@ -940,6 +916,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       }
       setRouteMetrics(metrics);
       setRouteInfo(null);
+      setRouteFailed(false);
       routeStepsRef.current = [];
       currentStepIndexRef.current = 0;
       lastTurnDistanceRef.current = null;
@@ -966,7 +943,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         setAppState('idle');
         setAssignmentUncertain(true);
       } else if (shouldNotifyBillableApiError(error)) {
-        handleBillableRouteError(error);
+        Alert.alert('Google API cost protection', String(error));
       } else {
         Alert.alert('Optimization error', 'Could not calculate the route. Please try again.');
       }
@@ -1008,35 +985,35 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     Linking.openURL(url).catch(err => Alert.alert("Error", "Could not open map app."));
   };
 
-  const fetchRealRouteSteps = async (originCoordinate: Coordinate = latestDriverLocationRef.current) => {
-    if (!activeJob) return;
-    try {
-      const json = await fetchGoogleDirections({
-        origin: originCoordinate,
-        destination: { latitude: activeJob.latitude, longitude: activeJob.longitude },
-        mode: 'driving',
-      }, GOOGLE_MAPS_API_KEY);
-      if (json.routes.length > 0 && json.routes[0].legs.length > 0) {
-        const steps = json.routes[0].legs[0].steps;
-        routeStepsRef.current = steps;
-        currentStepIndexRef.current = 0;
-        lastTurnDistanceRef.current = null;
-        lastTurnDistanceUpdateRef.current = 0;
-        if (steps.length > 0) {
-          const firstStep = steps[0];
-          setNextTurn({ instruction: stripHtml(firstStep.html_instructions), subInstruction: "Continue straight", distance: firstStep.distance.text, icon: getIconForManeuver(firstStep.maneuver) });
-        }
-      }
-    } catch (error) {
-      handleBillableRouteError(error);
-      setNextTurn((prev: typeof nextTurn) => ({ ...prev, instruction: "Follow map route" }));
+  const recenter = (toggle = false) => {
+    if (toggle) {
+      northUpRef.current = !northUpRef.current;
+      setNorthUp(northUpRef.current);
     }
+    followCamera.current = true;
+    mapRef.current?.animateCamera({
+      center: latestDriverLocationRef.current,
+      heading: northUpRef.current ? 0 : smoothedHeadingRef.current,
+      pitch: DRIVING_VIEW_CONFIG.pitch,
+      zoom: DRIVING_VIEW_CONFIG.zoom,
+      altitude: DRIVING_VIEW_CONFIG.altitude,
+    }, { duration: 500 });
+  };
+
+  const startInternal = () => {
+    setShowFullQueueRoute(false);
+    setStableRouteOrigin(latestDriverLocationRef.current);
+    setNavigationMode('internal');
+    setAppState('driving');
+    if (routeStepsRef.current.length) checkProgress(latestDriverLocationRef.current);
+    else setNextTurn({ instruction: 'Follow map route', distance: '—', subInstruction: 'Waiting for directions', icon: 'navigation' });
+    recenter();
   };
 
   const handleStartRide = () => {
     Alert.alert(t('collector.startNav'), t('collector.chooseNav'), [
       { text: "Open Google Maps", onPress: () => { setNavigationMode('external'); setAppState('driving'); openMapsNavigation(); if (mapRef.current) mapRef.current.animateCamera({ center: latestDriverLocationRef.current, pitch: 0, zoom: 16 }); } },
-      { text: "Use In-App Map", onPress: () => { const currentLocation = latestDriverLocationRef.current; setShowFullQueueRoute(false); setStableRouteOrigin(currentLocation); followCamera.current = true; setNavigationMode('internal'); setAppState('driving'); fetchRealRouteSteps(currentLocation); if (mapRef.current) mapRef.current.animateCamera({ center: currentLocation, heading: smoothedHeadingRef.current, pitch: DRIVING_VIEW_CONFIG.pitch, zoom: DRIVING_VIEW_CONFIG.zoom, altitude: DRIVING_VIEW_CONFIG.altitude }, { duration: 1000 }); }, style: "default" },
+      { text: "Use In-App Map", onPress: startInternal, style: "default" },
       { text: t('common.cancel'), style: "cancel" }
     ]);
   };
@@ -1146,7 +1123,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         setOverviewOpen(false);
       }
     } catch (error) {
-      if (shouldNotifyBillableApiError(error)) handleBillableRouteError(error);
+      if (shouldNotifyBillableApiError(error)) Alert.alert('Google API cost protection', String(error));
       else Alert.alert('Route unchanged', 'Could not verify or update your route. Please retry.');
     } finally {
       routeCalculationInFlightRef.current = false;
@@ -1161,7 +1138,12 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       duration: (leg.duration?.value ?? NaN) / 60,
     }));
     if (next.some(leg => !leg.id || !Number.isFinite(leg.duration) || !Number.isFinite(leg.distance))) return;
+    setRouteFailed(false);
     setRouteInfo({ distance: next[0].distance, duration: next[0].duration });
+    routeStepsRef.current = directions[0].steps ?? [];
+    currentStepIndexRef.current = 0;
+    lastTurnDistanceRef.current = null;
+    if (appState === 'driving' && navigationMode === 'internal') checkProgress(latestDriverLocationRef.current);
     setLegs(previous => {
       const start = previous.findIndex(leg => leg.id === activeJob.id);
       return next.length === 1 && start >= 0 ? [...next, ...previous.slice(start + 1)] : next;
@@ -1208,13 +1190,25 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         onMarkerPress={handleMarkerPress}
         onRouteReady={handleRouteReady}
         onRouteMetricsReady={handleRouteMetricsReady}
-        onRouteError={handleBillableRouteError}
+        onPan={() => { followCamera.current = false; }}
+        retry={routeRetry}
+        onRouteError={onRouteError}
       />
 
+      {routeFailed && onTrip && (
+        <TouchableOpacity
+          style={{ position: 'absolute', top: insets.top + (appState === 'driving' && navigationMode === 'internal' ? 194 : 14),
+            left: 16, backgroundColor: '#7C2D12', borderRadius: 18, padding: 12 }}
+          onPress={() => { setRouteFailed(false); setRouteRetry(value => value + 1); }}
+        >
+          <Text style={{ color: '#FFF', fontWeight: '700' }}>Route unavailable · Retry</Text>
+        </TouchableOpacity>
+      )}
       {overviewOpen && onTrip && !hasPendingWeightConfirmation && (
         <RouteOverview
           queue={activeQueue} completed={completedStops} total={progress.total} history={history}
-          trip={remainingTrip(activeQueue.map(job => job.id), legs)}
+          trip={remainingTrip(activeQueue.map(job => job.id), legs.map(leg =>
+            leg.id === activeJob?.id && routeInfo ? { ...leg, ...routeInfo } : leg))}
           busy={editingRoute}
           onClose={() => setOverviewOpen(false)}
           onFocus={focusRoute}
@@ -1481,16 +1475,9 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
             ? stripHtml(routeStepsRef.current[currentStepIndexRef.current + 1].html_instructions || 'Arrive')
             : undefined}
           routeInfo={routeInfo}
-          onRecenter={() => {
-            followCamera.current = true;
-            mapRef.current?.animateCamera({
-              center: latestDriverLocationRef.current,
-              heading: smoothedHeadingRef.current,
-              pitch: DRIVING_VIEW_CONFIG.pitch,
-              zoom: DRIVING_VIEW_CONFIG.zoom,
-              altitude: DRIVING_VIEW_CONFIG.altitude,
-            }, { duration: 500 });
-          }}
+          northUp={northUp}
+          onCompass={() => recenter(true)}
+          onRecenter={() => recenter()}
           onArrived={handleArrived}
         />
       )}
