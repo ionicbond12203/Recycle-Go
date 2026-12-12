@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 
 import { GameMechanics } from '../../constants/GameMechanics';
+import { pickupErrorMessage, resolvePickupWeight } from '../../services/collector/pickupTransactions';
 import { supabase } from '../../lib/supabase';
 import type { ContributorStats, ContributorTransaction } from '../../types/contributor';
 
@@ -63,7 +64,7 @@ export function useContributorTransactions({
     return () => {
       active = false;
     };
-  }, [user]);
+  }, [user, historyRefreshVersion]);
 
   useEffect(() => {
     if (!user) {
@@ -97,11 +98,14 @@ export function useContributorTransactions({
       setPendingTransaction(null);
       return;
     }
+    let active = true;
     let requestInFlight = false;
+    let revision = 0;
 
     const checkPending = async () => {
       if (isCompletingRef.current || requestInFlight) return;
       requestInFlight = true;
+      const atStart = revision;
       try {
         const { data, error } = await supabase
           .from('transactions')
@@ -111,7 +115,7 @@ export function useContributorTransactions({
           .order('created_at', { ascending: false })
           .limit(1)
           .maybeSingle();
-        if (error) console.error('Error checking pending contributor transaction:', error);
+        if (!active || atStart !== revision || isCompletingRef.current || error) return;
 
         const nextTransaction = data as ContributorTransaction | null;
         setPendingTransaction((current) => (
@@ -127,6 +131,7 @@ export function useContributorTransactions({
           .select('status, collector_id')
           .eq('id', user.id)
           .maybeSingle();
+        if (!active || atStart !== revision || isCompletingRef.current) return;
         if (contributorError) {
           console.error('Error recovering contributor pickup state:', contributorError);
           return;
@@ -137,7 +142,7 @@ export function useContributorTransactions({
         } else if (contributor?.status === 'assigned' && contributor.collector_id) {
           onActiveStateChange(true);
           onAssignmentRecovered(contributor.collector_id);
-        } else if (contributor?.status !== 'completed') {
+        } else {
           onActiveStateChange(false);
         }
       } finally {
@@ -149,142 +154,65 @@ export function useContributorTransactions({
     const channel = supabase
       .channel(`verifications-${user.id}`)
       .on('postgres_changes', {
-        event: 'INSERT',
+        event: '*',
         schema: 'public',
         table: 'transactions',
         filter: `contributor_id=eq.${user.id}`,
       }, (payload) => {
+        if (!active) return;
+        revision++;
         const transaction = payload.new as ContributorTransaction;
-        if (transaction.status === 'pending') setPendingTransaction(transaction);
+        if (transaction.status === 'pending') {
+          setPendingTransaction(transaction);
+        } else {
+          setPendingTransaction(current => current?.id === transaction.id ? null : current);
+          setHistoryRefreshVersion(version => version + 1);
+        }
       })
-      .subscribe();
+      .subscribe(status => { if (status === 'SUBSCRIBED') void checkPending(); });
     const interval = setInterval(checkPending, TRANSACTION_FALLBACK_POLL_MS);
 
     return () => {
+      active = false;
       clearInterval(interval);
       void supabase.removeChannel(channel);
     };
   }, [onActiveStateChange, onAssignmentRecovered, user]);
 
-  const verifyTransaction = useCallback(async () => {
+  const resolveTransaction = useCallback(async (action: 'confirm' | 'reject') => {
     if (!user || !pendingTransaction || isCompletingRef.current) return;
     isCompletingRef.current = true;
     setIsVerifying(true);
-
     try {
-      const weight = Number(pendingTransaction.weight_kg);
-      const commission = weight * GameMechanics.COMMISSION.RATE_PER_KG;
-      const { error } = await supabase
-        .from('transactions')
-        .update({ status: 'confirmed', commission_amount: commission })
-        .eq('id', pendingTransaction.id);
-      if (error) throw error;
-
-      const collectorId = pendingTransaction.collector_id;
-      if (collectorId) {
-        const { data: collectorData } = await supabase
-          .from('collectors')
-          .select('wallet_balance, total_weight')
-          .eq('id', collectorId)
-          .single();
-        const currentBalance = Number(collectorData?.wallet_balance || 0);
-        const currentWeight = Number(collectorData?.total_weight || 0);
-        await supabase
-          .from('collectors')
-          .update({
-            wallet_balance: currentBalance + commission,
-            total_weight: currentWeight + weight,
-          })
-          .eq('id', collectorId);
+      const receipt = await resolvePickupWeight(pendingTransaction.id, action, cartItemCount);
+      setPendingTransaction(current => current?.id === receipt.id ? null : current);
+      setHistoryRefreshVersion(version => version + 1);
+      if (receipt.status === 'confirmed') {
+        onVerified();
+        const weight = Number(receipt.weight_kg);
+        Alert.alert(
+          t('actions.collectionVerified'),
+          t('actions.youEarnedPoints')
+            .replace('{points}', String(Math.round(weight * GameMechanics.POINTS.PER_KG)))
+            .replace('{weight}', String(weight)),
+        );
+      } else if (action === 'confirm') {
+        Alert.alert('Request closed', 'This weight request is no longer pending.');
       }
-
-      const earnedPoints = Math.round(weight * GameMechanics.POINTS.PER_KG);
-      const earnedCO2 = weight * GameMechanics.POINTS.CO2_PER_KG;
-      const { data: updatedItems, error: itemUpdateError } = await supabase
-        .from('scanned_items')
-        .update({ transaction_id: pendingTransaction.id })
-        .eq('contributor_id', user.id)
-        .is('transaction_id', null)
-        .select();
-
-      let linkedCount = 0;
-      if (itemUpdateError) {
-        console.error('Failed to link items:', itemUpdateError);
-        Alert.alert('Warning', 'Could not link items to transaction history.');
-      } else {
-        linkedCount = updatedItems?.length || 0;
-      }
-      const totalItems = linkedCount > 0 ? linkedCount : (cartItemCount || 1);
-
-      const { data: currentData } = await supabase
-        .from('profiles')
-        .select('points, total_co2_saved, recycled_items')
-        .eq('id', user.id)
-        .single();
-      const currentPoints = currentData?.points || 0;
-      const currentCO2 = currentData?.total_co2_saved || 0;
-      const currentRecycled = currentData?.recycled_items || 0;
-      await supabase
-        .from('profiles')
-        .update({
-          points: currentPoints + earnedPoints,
-          total_co2_saved: currentCO2 + earnedCO2,
-          recycled_items: currentRecycled + totalItems,
-        })
-        .eq('id', user.id);
-
-      setGlobalStats((currentStats) => ({
-        points: currentStats.points + earnedPoints,
-        savedCO2: `${((parseFloat(currentStats.savedCO2) || 0) + earnedCO2).toFixed(2)}kg`,
-        recycled: (parseInt(currentStats.recycled, 10) + totalItems).toString(),
-      }));
-      setPendingTransaction(null);
-      onVerified();
-
-      const { error: resetError } = await supabase
-        .from('contributors')
-        .update({ status: 'idle', collector_id: null })
-        .eq('id', user.id);
-      if (resetError) console.error('Failed to reset contributor status:', resetError);
-
-      setHistoryRefreshVersion((version) => version + 1);
-      Alert.alert(
-        t('actions.collectionVerified'),
-        t('actions.youEarnedPoints')
-          .replace('{points}', earnedPoints.toString())
-          .replace('{weight}', weight.toString()),
-      );
     } catch (error) {
-      console.error('Verification failed:', error);
-      Alert.alert(t('actions.error'), t('messages.failConfirm'));
+      Alert.alert(t('actions.error'), pickupErrorMessage(error, t('messages.failConfirm')));
     } finally {
       isCompletingRef.current = false;
       setIsVerifying(false);
     }
   }, [cartItemCount, onVerified, pendingTransaction, t, user]);
 
-  const declineTransaction = useCallback(async () => {
-    if (!pendingTransaction || isVerifying) return;
-    try {
-      const { error } = await supabase
-        .from('transactions')
-        .update({ status: 'rejected' })
-        .eq('id', pendingTransaction.id);
-      if (error) throw error;
-      setPendingTransaction(null);
-      setHistoryRefreshVersion((version) => version + 1);
-    } catch (error) {
-      console.error('Failed to reject transaction:', error);
-      Alert.alert(t('actions.error'), 'Could not decline the transaction. Please try again.');
-    }
-  }, [isVerifying, pendingTransaction, t]);
-
   return {
-    declineTransaction,
+    declineTransaction: () => resolveTransaction('reject'),
     globalStats,
     isVerifying,
     pendingTransaction,
     recentTransactions,
-    verifyTransaction,
+    verifyTransaction: () => resolveTransaction('confirm'),
   };
 }

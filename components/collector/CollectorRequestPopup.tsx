@@ -35,7 +35,6 @@ interface CollectorRequestPopupProps {
   onShowDetail: () => void;
   onAddToQueue: () => void;
   onStartRoute: () => void;
-  onAcceptJob: (job: Job) => void;
   /** Deselect this contributor; the route queue is kept. */
   onClose: () => void;
   onRemoveFromQueue: () => void;
@@ -63,16 +62,15 @@ export default function CollectorRequestPopup({
   onShowDetail,
   onAddToQueue,
   onStartRoute,
-  onAcceptJob,
   onClose,
   onRemoveFromQueue,
   onShowList,
 }: CollectorRequestPopupProps) {
   const queueIndex = activeQueue.findIndex((job: Job) => job.id === activeJob.id);
   const isQueued = queueIndex >= 0;
-  const routeStopCount = activeQueue.length + (isQueued ? 0 : 1);
+  const routeStopCount = activeQueue.length;
   // Queued: this contributor's position in the route. Not queued yet: the stop it would become.
-  const stopNumber = isQueued ? queueIndex + 1 : routeStopCount;
+  const stopNumber = isQueued ? queueIndex + 1 : routeStopCount + 1;
   const footerLinkStyle = { color: colors.textSecondary, fontWeight: '700' as const, fontSize: 13 };
 
   return (
@@ -157,15 +155,11 @@ export default function CollectorRequestPopup({
           </Text>
         </TouchableOpacity>
 
-        {activeQueue.length > 0 ? (
-          <TouchableOpacity style={[styles.acceptButton, { backgroundColor: colors.primary }]} onPress={onStartRoute}>
-            <Text style={styles.buttonText}>Navigate All ({routeStopCount})</Text>
-          </TouchableOpacity>
-        ) : (
-          <TouchableOpacity style={[styles.acceptButton, { backgroundColor: colors.primary }]} onPress={() => onAcceptJob(activeJob)}>
-            <Text style={styles.buttonText}>{t('actions.accept')}</Text>
-          </TouchableOpacity>
-        )}
+        <TouchableOpacity style={[styles.acceptButton, { backgroundColor: colors.primary }]} onPress={onStartRoute}>
+          <Text style={styles.buttonText}>
+            {routeStopCount > 0 ? `Navigate All (${routeStopCount})` : t('actions.accept')}
+          </Text>
+        </TouchableOpacity>
       </View>
       <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 22, marginTop: 15 }}>
         {onShowList && (

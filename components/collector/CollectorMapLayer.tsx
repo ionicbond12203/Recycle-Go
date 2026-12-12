@@ -96,6 +96,7 @@ interface CollectorMapLayerProps {
   activeJob: Job | null;
   availableJobs: Job[];
   activeQueue: Job[];
+  completedStops: number;
   routeInfo: { distance: number; duration: number } | null;
   algorithmMode: AlgorithmMode;
   pulseValue: SharedValue<number>;
@@ -184,6 +185,7 @@ export default function CollectorMapLayer({
   activeJob,
   availableJobs,
   activeQueue,
+  completedStops,
   routeInfo,
   algorithmMode,
   pulseValue,
@@ -249,7 +251,7 @@ export default function CollectorMapLayer({
           <Marker
             key={job.id}
             coordinate={{ latitude: job.latitude, longitude: job.longitude }}
-            title={job.address || `Stop ${index + 1}`}
+            title={job.address || `Stop ${completedStops + index + 1}`}
           >
             <View style={[
               styles.jobMarker,
@@ -258,7 +260,7 @@ export default function CollectorMapLayer({
               {isCurrent ? (
                 <MaterialCommunityIcons name="recycle" size={20} color="#fff" />
               ) : (
-                <Text style={{ color: '#fff', fontSize: 10, fontWeight: 'bold' }}>{index + 1}</Text>
+                <Text style={{ color: '#fff', fontSize: 10, fontWeight: 'bold' }}>{completedStops + index + 1}</Text>
               )}
             </View>
           </Marker>

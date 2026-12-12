@@ -137,7 +137,6 @@ export function useContributorTracking({
 
   useEffect(() => {
     if (!deviceId) return;
-    let resetStatusTimer: ReturnType<typeof setTimeout> | null = null;
 
     const channel = supabase
       .channel(`status-watch-${deviceId}`)
@@ -161,14 +160,6 @@ export function useContributorTracking({
           onCollectionCompleted();
           setIsActive(false);
           setCurrentScreen('home');
-          if (resetStatusTimer) clearTimeout(resetStatusTimer);
-          resetStatusTimer = setTimeout(async () => {
-            const { error } = await supabase
-              .from('contributors')
-              .update({ status: 'idle', collector_id: null })
-              .eq('id', deviceId);
-            if (error) console.error('Failed to reset contributor status:', error);
-          }, 2_000);
           return;
         }
 
@@ -190,7 +181,6 @@ export function useContributorTracking({
       .subscribe();
 
     return () => {
-      if (resetStatusTimer) clearTimeout(resetStatusTimer);
       void supabase.removeChannel(channel);
     };
   }, [clearTrackingState, deviceId, onCollectionCompleted, rememberCollector, setCurrentScreen, setIsActive]);

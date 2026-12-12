@@ -10,6 +10,7 @@ interface WeightVerificationModalProps {
     onWeightChange: (weight: string) => void;
     onSubmit: () => void;
     onCancel: () => void;
+    busy: boolean;
     waitingForConfirmation: boolean;
 }
 
@@ -24,6 +25,7 @@ export default function WeightVerificationModal({
     onWeightChange,
     onSubmit,
     onCancel,
+    busy,
     waitingForConfirmation
 }: WeightVerificationModalProps) {
     const { t } = useLanguage();
@@ -41,6 +43,7 @@ export default function WeightVerificationModal({
                             <View style={styles.inputRow}>
                                 <TextInput
                                     style={[styles.weightInput, { color: colors.text, borderBottomColor: colors.border }]}
+                                    editable={!busy}
                                     value={actualWeight}
                                     onChangeText={onWeightChange}
                                     keyboardType="decimal-pad"
@@ -52,13 +55,14 @@ export default function WeightVerificationModal({
                             </View>
                             <TouchableOpacity
                                 style={[styles.confirmWeightBtn, { backgroundColor: colors.primary }]}
+                                disabled={busy}
                                 onPress={onSubmit}
                             >
                                 <Text style={[styles.confirmWeightText, { color: colors.textInverse }]}>
-                                    {t('actions.submitRequest')}
+                                    {busy ? '…' : t('actions.submitRequest')}
                                 </Text>
                             </TouchableOpacity>
-                            <TouchableOpacity style={styles.cancelLink} onPress={onClose}>
+                            <TouchableOpacity style={styles.cancelLink} disabled={busy} onPress={onClose}>
                                 <Text style={{ color: colors.textTertiary }}>{t('common.cancel')}</Text>
                             </TouchableOpacity>
                         </>
@@ -71,7 +75,7 @@ export default function WeightVerificationModal({
                             <Text style={{ marginTop: 5, color: colors.textSecondary, textAlign: 'center' }}>
                                 {t('collector.checkApp')}
                             </Text>
-                            <TouchableOpacity style={[styles.cancelLink, { marginTop: 20 }]} onPress={onCancel}>
+                            <TouchableOpacity style={[styles.cancelLink, { marginTop: 20 }]} disabled={busy} onPress={onCancel}>
                                 <Text style={{ color: colors.error }}>{t('collector.cancelRequest')}</Text>
                             </TouchableOpacity>
                         </View>

@@ -18,7 +18,8 @@ interface NavigationOverviewPanelProps {
   colors: ThemeColors;
   isDark: boolean;
   activeJob: Job;
-  activeQueue: Job[];
+  currentStop: number;
+  totalStops: number;
   routeInfo: RouteInfo | null;
   routeMetrics: RouteMetrics | null;
   algorithmMode: AlgorithmMode;
@@ -34,7 +35,8 @@ export function NavigationOverviewPanel({
   colors,
   isDark,
   activeJob,
-  activeQueue,
+  currentStop,
+  totalStops,
   routeInfo,
   routeMetrics,
   algorithmMode,
@@ -59,7 +61,7 @@ export function NavigationOverviewPanel({
           <Text style={[styles.navName, { color: colors.text }]} numberOfLines={2} ellipsizeMode="tail">
             {activeJob.address || 'Unknown Location'}
           </Text>
-          <Text style={[styles.navSub, { color: colors.textSecondary }]}>STOP {activeQueue.indexOf(activeJob) + 1} OF {activeQueue.length}</Text>
+          <Text style={[styles.navSub, { color: colors.textSecondary }]}>STOP {currentStop} OF {totalStops}</Text>
         </View>
         <View style={styles.statsContainer}>
           <Text style={[styles.navTime, { color: colors.primary }]}>
@@ -128,7 +130,6 @@ interface InternalDrivingOverlayProps {
   nextTurn: NextTurn;
   nextStepInstruction?: string;
   routeInfo: RouteInfo | null;
-  onSearch: () => void;
   onRecenter: () => void;
   onArrived: () => void;
 }
@@ -141,7 +142,6 @@ export function InternalDrivingOverlay({
   nextTurn,
   nextStepInstruction,
   routeInfo,
-  onSearch,
   onRecenter,
   onArrived,
 }: InternalDrivingOverlayProps) {
@@ -164,7 +164,6 @@ export function InternalDrivingOverlay({
       </View>
       <View style={[styles.floatingRightButtons, { top: topInset + 180 }]}>
         <TouchableOpacity style={styles.floatingCircleBtn}><MaterialCommunityIcons name="compass-outline" size={26} color="#333" /></TouchableOpacity>
-        <TouchableOpacity style={styles.floatingCircleBtn} onPress={onSearch}><Ionicons name="search" size={24} color="#333" /></TouchableOpacity>
       </View>
       <View style={[styles.recenterButtonPos, { bottom: 160 + bottomInset }]}>
         <TouchableOpacity style={styles.recenterButton} onPress={onRecenter}>

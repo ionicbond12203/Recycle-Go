@@ -53,8 +53,9 @@ import {
   shouldUseDistanceMatrix,
 } from '../../lib/googleApiCostGuard';
 import { shouldRefreshRoute } from '../../lib/routeRefreshPolicy';
-import { supabase } from '../../lib/supabase';
-import { findNearbyCollectorJobs } from '../../services/collector/collectorJobsService';
+import { routeSelection, stopProgress } from '../../domain/collector/pickupRoute';
+import { withPickupTimeout } from '../../services/collector/pickupTimeout';
+import { claimPickup, findNearbyCollectorJobs } from '../../services/collector/collectorJobsService';
 import { CollectorAppState, Job, MapType, Transaction } from '../../types';
 import type { Coordinate, NavigationMode, NextTurn, RouteStep } from '../../types/collector';
 
@@ -82,14 +83,19 @@ const { height } = Dimensions.get('window');
  */
 
 export default function CollectorHomeScreen() {
+  const { user } = useAuth();
+  const { collectorId } = useCollectorIdentity(user);
+  if (!collectorId) return null;
+  return <CollectorSession key={collectorId} collectorId={collectorId} />;
+}
+
+function CollectorSession({ collectorId }: { collectorId: string }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const mapRef = useRef<MapView>(null);
   const collectorMarkerRef = useRef<MapMarker>(null);
   const { colors, isDark } = useTheme();
   const { t } = useLanguage();
-  const { user } = useAuth();
-  const { collectorId } = useCollectorIdentity(user);
 
   // --- Main Application State ---
   /**
@@ -125,6 +131,10 @@ export default function CollectorHomeScreen() {
    * Users can add multiple jobs to this queue before starting the route.
    */
   const [activeQueue, setActiveQueue] = useState<Job[]>([]);
+  const [completedStops, setCompletedStops] = useState(0);
+  const [routeTotal, setRouteTotal] = useState(0);
+  const [assignmentUncertain, setAssignmentUncertain] = useState(false);
+  const progress = stopProgress(completedStops, activeQueue.length, routeTotal);
   const [showFullQueueRoute, setShowFullQueueRoute] = useState(false);
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -215,9 +225,10 @@ export default function CollectorHomeScreen() {
     setIsWeightModalOpen,
     actualWeight,
     setActualWeight,
-    waitingForConfirmation,
-    setWaitingForConfirmation,
-    setCurrentTransactionId,
+    busy,
+    currentTransactionId,
+    restorePending,
+    submitWeight,
     lastTransaction,
     setLastTransaction,
     hasPendingWeightConfirmation,
@@ -232,15 +243,6 @@ export default function CollectorHomeScreen() {
   const [showSafetyTooltip, setShowSafetyTooltip] = useState(false);
   const [tooltipText, setTooltipText] = useState("");
 
-  useCollectorBackHandler({
-    appState,
-    activeQueueLength: activeQueue.length,
-    t,
-    setAppState,
-    setAvailableJobs,
-    setActiveJob,
-  });
-
   useCollectorSafetyAdvisor({
     activeJob,
     appState,
@@ -249,11 +251,46 @@ export default function CollectorHomeScreen() {
     setShowSafetyTooltip,
   });
   const { updateSupabaseLocation } = useCollectorLocation({ collectorId, appState });
-  const { resolveAddressForJob } = useCollectorJobs({
+  const onTrip = appState === 'navigating' || appState === 'driving' || appState === 'arrived';
+  const { resolveAddressForJob, ready, failed, retryRestore } = useCollectorJobs({
     collectorId,
     setActiveJob,
     setAvailableJobs,
-    setAppState,
+    setActiveQueue,
+    snapshot: {
+      ids: activeQueue.map(job => job.id),
+      currentId: onTrip ? activeJob?.id ?? null : null,
+      transactionId: currentTransactionId,
+      arrived: appState === 'arrived',
+      completed: completedStops,
+      total: routeTotal,
+      mode: algorithmMode,
+      metrics: routeMetrics,
+      overview: showFullQueueRoute,
+    },
+    onRestore: ({ queue, job, saved, completed, total, arrived, receipt }) => {
+      setAssignmentUncertain(false);
+      setActiveQueue(queue);
+      setActiveJob(job);
+      setAvailableJobs(job ? [] : queue);
+      setCompletedStops(queue.length ? completed : 0);
+      setRouteTotal(queue.length && saved?.total ? total : 0);
+      if (saved && queue.length) selectAlgorithmMode(saved.mode);
+      if (job) {
+        setRouteMetrics(saved?.metrics ?? null);
+        setShowFullQueueRoute(!!saved?.overview && !arrived);
+        setAppState(arrived ? 'arrived' : 'navigating');
+        if (receipt?.status === 'pending') restorePending(receipt);
+      } else if (queue.length) {
+        setAppState('request_received');
+        setShowContributorListModal(true);
+      } else if (receipt?.status === 'confirmed') {
+        setLastTransaction(receipt);
+        setAppState('completed');
+      } else {
+        setAppState('idle');
+      }
+    },
   });
 
   // --- Animation Refs ---
@@ -657,6 +694,8 @@ export default function CollectorHomeScreen() {
    * - No jobs found: Alerts user.
    */
   const handleSearchNow = async () => {
+    if (!ready || appState !== 'idle' || routeCalculationInFlightRef.current) return;
+    routeCalculationInFlightRef.current = true;
     setAppState('searching');
 
     // 1. Get Current Location first
@@ -666,10 +705,11 @@ export default function CollectorHomeScreen() {
       if (status !== 'granted') {
         Alert.alert("Permission Denied", "Location permission is required to find jobs.");
         setAppState('idle');
+        routeCalculationInFlightRef.current = false;
         return;
       }
 
-      const location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+      const location = await withPickupTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }));
       freshRegion = {
         latitude: location.coords.latitude,
         longitude: location.coords.longitude,
@@ -684,20 +724,21 @@ export default function CollectorHomeScreen() {
       if (mapRef.current) mapRef.current.animateToRegion(freshRegion, 1000);
 
       // Final sync before searching to ensure database is up to date
-      await updateSupabaseLocation(freshRegion.latitude, freshRegion.longitude);
+      await withPickupTimeout(updateSupabaseLocation(freshRegion.latitude, freshRegion.longitude));
       console.log("Pre-search location synced to Supabase");
     } catch (e) {
       console.log("Location Error:", e);
+      routeCalculationInFlightRef.current = false;
       Alert.alert("Location Error", "Could not determine your location.");
       setAppState('idle');
       return;
     }
 
     try {
-      const processedJobs = await findNearbyCollectorJobs({
+      const processedJobs = await withPickupTimeout(findNearbyCollectorJobs({
         collectorId,
         origin: freshRegion,
-      });
+      }));
 
       if (processedJobs.length === 0) {
         Alert.alert("No jobs nearby", "There are no active contributors within 10 km.");
@@ -712,15 +753,15 @@ export default function CollectorHomeScreen() {
       setRouteInfo(null);
 
       // Show contributor selection modal
-      setTimeout(() => {
-        setAppState('request_received');
-        setShowContributorListModal(true);
-      }, 1500);
+      setAppState('request_received');
+      setShowContributorListModal(true);
 
     } catch (err: unknown) {
       console.error("Search Error:", err);
       Alert.alert("Error", err instanceof Error ? err.message : "Failed to search for jobs.");
       setAppState('idle');
+    } finally {
+      routeCalculationInFlightRef.current = false;
     }
   };
 
@@ -766,6 +807,10 @@ export default function CollectorHomeScreen() {
 
   const removeJobFromQueue = (job: Job) => {
     setActiveQueue((prev: Job[]) => prev.filter((j: Job) => j.id !== job.id));
+    if (activeJob?.id === job.id) {
+      setActiveJob(null);
+      setRouteInfo(null);
+    }
     showToast('Removed from route');
   };
 
@@ -799,6 +844,11 @@ export default function CollectorHomeScreen() {
 
   /** Leave the search: clears results and the route queue. */
   const handleEndSearch = () => {
+    setCompletedStops(0);
+    setRouteTotal(0);
+    setRouteMetrics(null);
+    setShowFullQueueRoute(false);
+    setShowContributorListModal(false);
     setActiveJob(null);
     setAvailableJobs([]);
     setActiveQueue([]);
@@ -806,142 +856,102 @@ export default function CollectorHomeScreen() {
     setAppState('idle');
   };
 
-  const getRouteJobs = () => {
-    if (!activeJob) return activeQueue;
-    if (activeQueue.some((job: Job) => job.id === activeJob.id)) return activeQueue;
-    return [...activeQueue, activeJob];
-  };
+  useCollectorBackHandler(appState, handleEndSearch);
 
-  /**
-   * Initiates the optimized route for multiple pickups.
-   * 
-   * Logic:
-   * 1. Collects all jobs in `activeQueue`.
-   * 2. Runs TSP (Traveling Salesperson) optimization algorithm (Standard or Green).
-   * 3. Reorders queue based on optimal path.
-   * 4. Auto-accepts the first job in the new sequence.
-   */
-  const handleStartRoute = () => {
-    if (routeCalculationInFlightRef.current) {
-      return;
-    }
-
-    const routeJobs = getRouteJobs();
-
-    if (routeJobs.length === 0) {
-      return;
-    }
-
-    if (routeJobs.length > getRouteStopLimit()) {
+  // Claim only the current stop. Later stops are checked again when reached.
+  const startRoute = async (jobs: Job[], continuing = false) => {
+    if (routeCalculationInFlightRef.current || !collectorId || !jobs.length) return;
+    if (!continuing && jobs.length > getRouteStopLimit()) {
       Alert.alert('Google API cost protection', `This route exceeds the ${getRouteStopLimit()}-stop session safety limit.`);
       return;
     }
 
-    if (!shouldUseDistanceMatrix(routeJobs.length)) {
-      setShowFullQueueRoute(false);
-      handleAcceptJob(routeJobs[0]);
-      return;
-    }
-
-    // Optimize Route using Real Google Data (Matrix + Elevation)
-    const currentLocation = latestDriverLocationRef.current;
-    const startPoint: Point = { id: 'start', latitude: currentLocation.latitude, longitude: currentLocation.longitude };
-
-    // Set a loading state before starting async optimization
     routeCalculationInFlightRef.current = true;
     setAppState('searching');
-
-    solveRealTSP(startPoint, routeJobs, GOOGLE_MAPS_API_KEY, algorithmMode)
-      .then(result => {
-        // Map Point results back to the original Job objects to preserve all fields (address, name, etc.)
-        const optimizedJobs = result.path.slice(1).map((p: Point) =>
-          routeJobs.find((j: Job) => j.id === p.id)
-        ).filter(Boolean) as Job[];
-
-        setActiveQueue(optimizedJobs);
-        setRouteMetrics(result.metrics); // Store for research display
-        setShowFullQueueRoute(true);
-        handleAcceptJob(optimizedJobs[0], optimizedJobs.length > 1, optimizedJobs);
-
-        console.log("Real Road Results:", result.metrics);
-      })
-      .catch(err => {
-        console.error("TSP Error:", err);
-        if (shouldNotifyBillableApiError(err)) {
-          Alert.alert('Google API cost protection', err instanceof Error ? err.message : 'Route calculation was blocked.');
-        } else {
-          Alert.alert("Optimization Error", "Failed to calculate real-world route. The last successful route has been kept.");
-        }
-        setAppState('request_received');
-      })
-      .finally(() => {
-        routeCalculationInFlightRef.current = false;
-      });
-  };
-
-  const handleAcceptJob = async (
-    job: Job,
-    isMultiStop: boolean = false,
-    queueOverride?: Job[],
-    routeScope: 'active' | 'queue' = isMultiStop ? 'queue' : 'active'
-  ) => {
-    if (!job || !collectorId) return;
-    // A single-job route has no solver result; drop any metrics left from an earlier
-    // optimised route so the drawn route's metrics can fill the panel.
-    if (!isMultiStop) setRouteMetrics(null);
-
+    let queue = jobs;
+    let claiming = false;
+    const choices = continuing ? jobs : availableJobs;
     try {
-      // 1. Update contributor status to 'assigned' to hide from other collectors
-      console.log("Accepting job, updating status for contributor:", job.id);
-      const { data, error } = await supabase
-        .from('contributors')
-        .update({ status: 'assigned', collector_id: collectorId })
-        .eq('id', job.id)
-        .select();
-      if (error) {
-        console.error("Failed to update status to assigned:", error);
-        throw error;
+      let metrics = continuing ? routeMetrics : null;
+      const overview = !continuing && shouldUseDistanceMatrix(jobs.length);
+      if (overview) {
+        const startPoint: Point = { id: 'start', ...latestDriverLocationRef.current };
+        const result = await withPickupTimeout(solveRealTSP(startPoint, jobs, GOOGLE_MAPS_API_KEY, algorithmMode), 60000);
+        const byId = new Map<Point['id'], Job>(jobs.map(job => [job.id, job]));
+        queue = result.path.slice(1).map(point => byId.get(point.id)).filter((job): job is Job => !!job);
+        if (queue.length !== jobs.length || new Set(queue.map(job => job.id)).size !== jobs.length) {
+          throw new Error('Incomplete route');
+        }
+        metrics = result.metrics;
       }
 
-      console.log("Status updated to assigned. Rows affected:", data?.length);
+      const job = queue[0];
+      setActiveQueue(queue);
+      claiming = true;
+      const claimed = await withPickupTimeout(claimPickup(job.id, collectorId));
+      if (!claimed) {
+        const remaining = queue.filter(item => item.id !== job.id);
+        const available = choices.filter(item => item.id !== job.id);
+        setAvailableJobs(available);
+        setActiveQueue(remaining);
+        setActiveJob(null);
+        setRouteInfo(null);
+        if (available.length || remaining.length) {
+          setAppState('request_received');
+          setShowContributorListModal(true);
+        } else {
+          handleEndSearch();
+        }
+        Alert.alert('Pickup unavailable', 'This pickup is no longer available. Review the remaining stops.');
+        return;
+      }
 
-      // 2. Reset navigation state from previous job to prevent stale checkProgress.
-      // A single destination does not need Distance Matrix optimization; Directions
-      // supplies its route and metrics when navigation is displayed.
-      //    triggering handleArrived immediately (collector is still near old destination)
+      setRouteTotal(previous => Math.max(previous, completedStops + queue.length));
+      setRouteMetrics(metrics);
+      setRouteInfo(null);
       routeStepsRef.current = [];
       currentStepIndexRef.current = 0;
       lastTurnDistanceRef.current = null;
       lastTurnDistanceUpdateRef.current = 0;
       setStableRouteOrigin(latestDriverLocationRef.current);
       setNextTurn({
-        instruction: "Ready to start",
-        subInstruction: "Head towards pickup",
-        distance: "0 m",
-        icon: "navigation"
+        instruction: 'Ready to start',
+        subInstruction: 'Head towards pickup',
+        distance: '0 m',
+        icon: 'navigation',
       });
-
       setActiveJob(job);
-      setShowFullQueueRoute(routeScope === 'queue');
-      setAppState('navigating');
+      setShowFullQueueRoute(overview);
       setAvailableJobs([]);
-
-      if (mapRef.current) {
-        const queueForFit = queueOverride || activeQueue;
-        const coordinatesToFit = (isMultiStop && queueForFit.length > 0)
-          ? [latestDriverLocationRef.current, ...queueForFit.map((j: Job) => ({ latitude: j.latitude, longitude: j.longitude }))]
-          : [latestDriverLocationRef.current, { latitude: job.latitude, longitude: job.longitude }];
-
-        mapRef.current.fitToCoordinates(
-          coordinatesToFit,
-          { edgePadding: { top: 100, right: 50, bottom: 250, left: 50 }, animated: true }
-        );
+      setAppState('navigating');
+      if (continuing) Alert.alert('Job complete', 'Routing to next pickup: ' + job.address);
+    } catch (error) {
+      setAppState('request_received');
+      setAvailableJobs(choices);
+      if (claiming) {
+        // The server may have accepted the pickup already. Check ownership
+        // before allowing a different assignment or another route calculation.
+        setActiveJob(null);
+        setAppState('idle');
+        setAssignmentUncertain(true);
+      } else if (shouldNotifyBillableApiError(error)) {
+        handleBillableRouteError(error);
+      } else {
+        Alert.alert('Optimization error', 'Could not calculate the route. Please try again.');
       }
-    } catch (err) {
-      console.error("Error accepting job:", err);
-      Alert.alert("Error", "Could not assign job to you.");
+      return;
+    } finally {
+      routeCalculationInFlightRef.current = false;
     }
+
+    const visible = continuing ? queue.slice(0, 1) : queue;
+    mapRef.current?.fitToCoordinates(
+      [latestDriverLocationRef.current, ...visible.map(({ latitude, longitude }) => ({ latitude, longitude }))],
+      { edgePadding: { top: 100, right: 50, bottom: 250, left: 50 }, animated: true }
+    );
   };
+
+  const handleStartRoute = () => startRoute(routeSelection(activeQueue, activeJob));
 
   /** Reject the current contributor: drop it from the route and the map, keep the rest of the search. */
   const handleDeclineJob = () => {
@@ -952,7 +962,7 @@ export default function CollectorHomeScreen() {
     setAvailableJobs(remainingJobs);
     setActiveJob(null);
     setRouteInfo(null);
-    if (remainingJobs.length === 0 && remainingQueue.length === 0) setAppState('idle');
+    if (remainingJobs.length === 0 && remainingQueue.length === 0) handleEndSearch();
   };
 
   /**
@@ -1011,10 +1021,10 @@ export default function CollectorHomeScreen() {
   };
 
   function handleArrived() {
-    if (hasPendingWeightConfirmation) return;
+    if (!activeJob || hasPendingWeightConfirmation) return;
     setAppState('arrived');
     stopLocationTracking();
-    if (mapRef.current) mapRef.current.animateCamera({ pitch: 0, zoom: 18, center: { latitude: activeJob!.latitude, longitude: activeJob!.longitude } });
+    if (mapRef.current) mapRef.current.animateCamera({ pitch: 0, zoom: 18, center: { latitude: activeJob.latitude, longitude: activeJob.longitude } });
   }
 
   handleArrivedRef.current = handleArrived;
@@ -1029,101 +1039,25 @@ export default function CollectorHomeScreen() {
     setIsWeightModalOpen(true);
   };
 
-  /**
-   * Submits the verified weight to the server.
-   * Creates a 'pending' transaction that the Contributor must verify on their device.
-   * 
-   * Validation:
-   * - Weight must be a valid number > 0.
-   * 
-   * Side Effects:
-   * - Creates `transactions` record.
-   * - Sets `waitingForConfirmation` to true, blocking UI.
-   */
-  const submitWeight = async () => {
-    if (hasPendingWeightConfirmation) {
-      Alert.alert("Request already submitted", "Waiting for the contributor to confirm the collection weight.");
-      return;
-    }
-
-    const parsedWeight = parseFloat(actualWeight.trim());
-    if (!actualWeight.trim() || isNaN(parsedWeight) || parsedWeight <= 0 || !activeJob || !collectorId) {
-      Alert.alert("Invalid Input", "Please enter a valid weight in kg.");
-      return;
-    }
-
-    setWaitingForConfirmation(true);
-    try {
-      const { data, error } = await supabase.from('transactions').insert({
-        collector_id: collectorId,
-        contributor_id: activeJob.id,
-        weight_kg: parsedWeight,
-        status: 'pending'
-      }).select().single();
-
-      if (error) throw error;
-      if (data) setCurrentTransactionId(data.id);
-
-    } catch (e: unknown) {
-      Alert.alert("Error", e instanceof Error ? e.message : 'Failed to submit weight.');
-      setWaitingForConfirmation(false);
-    }
-  };
-  /**
-   * Completes the current job and advances to the next one.
-   * 
-   * Flow:
-   * 1. Remove current job from queue.
-   * 2. Check for next job.
-   * 3. IF next job exists -> Auto-route to it.
-   * 4. ELSE -> Show completion screen ('completed' state).
-   */
-  const handleFinishJob = async (transactionPayload?: Transaction) => {
-    // 1. Update contributor status to 'completed'
-    if (activeJob) {
-      console.log("Finishing job, updating status for contributor:", activeJob.id);
-      const { data, error } = await supabase
-        .from('contributors')
-        .update({ status: 'completed' })
-        .eq('id', activeJob.id)
-        .select();
-
-      if (error) {
-        console.error("Failed to update status to completed:", error);
-      } else {
-        console.log("Status updated to completed. Rows affected:", data?.length);
-      }
-      setActiveQueue((prev: Job[]) => prev.filter((j: Job) => j.id !== activeJob!.id));
-    }
-
-    if (transactionPayload) {
-      setLastTransaction(transactionPayload);
-    }
-
-    // Check if more jobs exist
-    const remainingQueue = activeQueue.filter((j: Job) => j.id !== activeJob?.id);
-
-    if (remainingQueue.length > 0) {
-      const nextJob = remainingQueue[0];
-
-      // Stop any active tracking before transitioning to next job
-      // This prevents checkProgress from firing with stale route data
-      stopLocationTracking();
-
-      Alert.alert("Job Complete", `Routing to next pickup: ${nextJob.address}...`);
-      handleAcceptJob(nextJob, true, remainingQueue, 'active');
+  const handleFinishJob = (receipt: Transaction) => {
+    if (receipt.contributor_id !== activeJob?.id || receipt.collector_id !== collectorId) return;
+    const remaining = activeQueue.filter(job => job.id !== receipt.contributor_id);
+    setLastTransaction(receipt);
+    setCompletedStops(count => count + 1);
+    setActiveQueue(remaining);
+    setActiveJob(null);
+    setRouteInfo(null);
+    stopLocationTracking();
+    if (remaining.length) {
+      void startRoute(remaining, true);
     } else {
-      Alert.alert("All Done!", "Route completed.");
-      // Clear route state immediately so the green line disappears from the map
-      setActiveJob(null);
-      setActiveQueue([]);
       setAvailableJobs([]);
-      setRouteInfo(null);
       setRouteMetrics(null);
-      stopLocationTracking();
-      setAppState('completed'); // Shows the "RM 5" screen
+      setShowFullQueueRoute(false);
+      setAppState('completed');
     }
   };
+
   const handleMapTypeToggle = () => setMapType((prev: MapType) => (prev === 'standard' ? 'satellite' : prev === 'satellite' ? 'hybrid' : 'standard'));
 
   return (
@@ -1143,6 +1077,7 @@ export default function CollectorHomeScreen() {
         activeJob={activeJob}
         availableJobs={availableJobs}
         activeQueue={activeQueue}
+        completedStops={completedStops}
         routeInfo={routeInfo}
         algorithmMode={algorithmMode}
         pulseValue={pulseValue}
@@ -1170,9 +1105,10 @@ export default function CollectorHomeScreen() {
         }}
         actualWeight={actualWeight}
         onWeightChange={setActualWeight}
-        onSubmit={submitWeight}
+        busy={busy}
+        onSubmit={() => { if (activeJob) void submitWeight(activeJob.id); }}
         onCancel={cancelWeightConfirmation}
-        waitingForConfirmation={waitingForConfirmation}
+        waitingForConfirmation={!!currentTransactionId}
       />
 
 
@@ -1254,7 +1190,23 @@ export default function CollectorHomeScreen() {
           </TouchableOpacity>
         </View>
       </View>
-      {appState === 'idle' && (
+      {(!ready || assignmentUncertain) && (
+        <View style={styles.idleOverlay} pointerEvents="box-none">
+          <TouchableOpacity
+            disabled={!failed && !assignmentUncertain}
+            style={[styles.searchButtonGradient, { backgroundColor: colors.primary }]}
+            onPress={() => {
+              setAssignmentUncertain(false);
+              retryRestore();
+            }}
+          >
+            <Text style={styles.searchButtonText}>
+              {assignmentUncertain ? 'Retry checking assignment' : failed ? 'Retry restoring pickups' : 'Checking pickups…'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
+      {ready && !assignmentUncertain && appState === 'idle' && (
         <View style={styles.idleOverlay} pointerEvents="box-none">
           <TouchableOpacity onPress={handleSearchNow} activeOpacity={0.8}>
             <LinearGradient
@@ -1291,7 +1243,6 @@ export default function CollectorHomeScreen() {
           onShowDetail={() => setShowDetailModal(true)}
           onAddToQueue={handleAddToQueue}
           onStartRoute={handleStartRoute}
-          onAcceptJob={handleAcceptJob}
           onClose={handleCloseRequest}
           onRemoveFromQueue={() => removeJobFromQueue(activeJob)}
           onShowList={availableJobs.length > 0 ? () => setShowContributorListModal(true) : undefined}
@@ -1354,7 +1305,8 @@ export default function CollectorHomeScreen() {
           colors={colors}
           isDark={isDark}
           activeJob={activeJob}
-          activeQueue={activeQueue}
+          currentStop={progress.current}
+          totalStops={progress.total}
           routeInfo={routeInfo}
           routeMetrics={routeMetrics}
           algorithmMode={algorithmMode}
@@ -1388,7 +1340,6 @@ export default function CollectorHomeScreen() {
             ? stripHtml(routeStepsRef.current[currentStepIndexRef.current + 1].html_instructions || 'Arrive')
             : undefined}
           routeInfo={routeInfo}
-          onSearch={handleSearchNow}
           onRecenter={() => {
             mapRef.current?.animateCamera({
               center: latestDriverLocationRef.current,
@@ -1417,10 +1368,8 @@ export default function CollectorHomeScreen() {
           isDark={isDark}
           lastTransaction={lastTransaction}
           onDone={() => {
-            setActiveJob(null);
-            setActiveQueue([]);
             setLastTransaction(null);
-            setAppState('idle');
+            handleEndSearch();
           }}
         />
       )}

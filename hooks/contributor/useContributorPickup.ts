@@ -94,17 +94,27 @@ export function useContributorPickup({
     }
 
     try {
-      const { error } = await supabase.from('contributors').upsert(
-        [{
-          id: deviceId,
-          latitude: currentLocation.latitude,
-          longitude: currentLocation.longitude,
-          status: 'active',
-          collector_id: null,
-        }],
-        { onConflict: 'id' },
-      );
-      if (error) throw error;
+      const request = {
+        id: deviceId,
+        latitude: currentLocation.latitude,
+        longitude: currentLocation.longitude,
+        status: 'active',
+        collector_id: null,
+      };
+      // A retried request must never overwrite an assignment made in the meantime.
+      const inserted = await supabase.from('contributors')
+        .upsert(request, { onConflict: 'id', ignoreDuplicates: true }).select('id').maybeSingle();
+      if (inserted.error) throw inserted.error;
+      if (!inserted.data) {
+        const refreshed = await supabase.from('contributors').update(request)
+          .eq('id', deviceId).neq('status', 'assigned').select('id').maybeSingle();
+        if (refreshed.error) throw refreshed.error;
+        if (!refreshed.data) {
+          setIsActive(true);
+          Alert.alert('Pickup already assigned', 'Your collector is already on this request.');
+          return true;
+        }
+      }
 
       setIsActive(true);
       Alert.alert(`✅ ${t('actions.requestSent')}`, t('actions.waitingForCollector'));

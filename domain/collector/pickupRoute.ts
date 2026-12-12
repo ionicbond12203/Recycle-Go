@@ -1,0 +1,64 @@
+import type { RouteMetrics } from '../../lib/algorithms';
+import type { AlgorithmMode } from '../../types/collector';
+
+export interface PickupRoute {
+  ids: string[];
+  currentId: string | null;
+  transactionId: string | null;
+  arrived: boolean;
+  completed: number;
+  total: number;
+  mode: AlgorithmMode;
+  metrics: RouteMetrics | null;
+  overview: boolean;
+}
+
+export function readPickupRoute(raw: string | null): PickupRoute | null {
+  if (!raw) return null;
+  try {
+    const route = JSON.parse(raw);
+    if (!Array.isArray(route?.ids) || !route.ids.every((id: unknown) => typeof id === 'string')
+      || !Number.isSafeInteger(route.completed) || route.completed < 0
+      || !Number.isSafeInteger(route.total) || route.total < route.completed
+      || (route.mode !== 'green' && route.mode !== 'standard')) return null;
+    if (route.currentId !== null && !route.ids.includes(route.currentId)) return null;
+    if (route.transactionId !== null && typeof route.transactionId !== 'string') return null;
+    if (typeof route.arrived !== 'boolean' || typeof route.overview !== 'boolean') return null;
+    const metrics = route.metrics;
+    if (metrics && ![metrics.distance, metrics.duration, metrics.elevationGain, metrics.energyScore].every(Number.isFinite)) {
+      route.metrics = null;
+    }
+    return route;
+  } catch {
+    return null;
+  }
+}
+
+// A marker selection is a preview. Only explicitly queued stops are routed.
+export function routeSelection<T>(queue: T[], selected: T | null): T[] {
+  if (queue.length) return queue;
+  return selected ? [selected] : [];
+}
+
+export function restoreOrder<T extends { id: string }>(ids: string[], available: T[], assignedId: string | null) {
+  const byId = new Map(available.map(job => [job.id, job]));
+  const order = new Set(assignedId ? [assignedId, ...ids] : ids);
+  return Array.from(order).flatMap(id => {
+    const job = byId.get(id);
+    return job ? [job] : [];
+  });
+}
+
+export function stopProgress(completed: number, remaining: number, originalTotal: number) {
+  return {
+    current: completed + 1,
+    total: Math.max(originalTotal, completed + remaining, completed + 1),
+  };
+}
+
+export function parsePickupWeight(input: string) {
+  const value = input.trim().replace(',', '.');
+  const weight = Number(value);
+  if (!/^(?:\d+\.?\d*|\.\d+)$/.test(value) || !Number.isFinite(weight) || weight <= 0) return null;
+  return weight;
+}

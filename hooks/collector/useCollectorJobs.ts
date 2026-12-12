@@ -1,81 +1,79 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
-import { useCallback, useEffect, type Dispatch, type SetStateAction } from 'react';
-import { supabase } from '../../lib/supabase';
-import type { CollectorAppState, Job } from '../../types';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { Alert } from 'react-native';
+import type { PickupRoute } from '../../domain/collector/pickupRoute';
+import { recoverPickupRoute, routeStorageKey } from '../../services/collector/collectorJobsService';
+import { withPickupTimeout } from '../../services/collector/pickupTimeout';
+import type { Job } from '../../types';
 
 interface UseCollectorJobsOptions {
   collectorId: string | null;
   setActiveJob: Dispatch<SetStateAction<Job | null>>;
   setAvailableJobs: Dispatch<SetStateAction<Job[]>>;
-  setAppState: Dispatch<SetStateAction<CollectorAppState>>;
+  setActiveQueue: Dispatch<SetStateAction<Job[]>>;
+  snapshot: PickupRoute;
+  onRestore: (route: Awaited<ReturnType<typeof recoverPickupRoute>>) => void;
 }
 
 export function useCollectorJobs({
-  collectorId,
-  setActiveJob,
-  setAvailableJobs,
-  setAppState,
+  collectorId, setActiveJob, setAvailableJobs, setActiveQueue, snapshot, onRestore,
 }: UseCollectorJobsOptions) {
+  const [restoredId, setRestoredId] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const restoreRef = useRef(onRestore);
+  const writes = useRef(Promise.resolve());
+  useEffect(() => { restoreRef.current = onRestore; }, [onRestore]);
+
   const resolveAddressForJob = useCallback(async (job: Job) => {
     try {
-      const reverseGeocode = await Location.reverseGeocodeAsync({ latitude: job.latitude, longitude: job.longitude });
-      if (reverseGeocode.length > 0) {
-        const item = reverseGeocode[0];
-        const address = `${item.street || ''} ${item.name || ''}, ${item.city || ''}`.replace(/^ , /, '').replace(/, $/, '').trim();
-        setAvailableJobs((prev: Job[]) => prev.map((j: Job) => j.id === job.id ? { ...j, address: address || "Unknown Location" } : j));
-        setActiveJob((prev: Job | null) => (prev && prev.id === job.id) ? { ...prev, address: address || "Unknown Location" } : prev);
-      }
-    } catch (e) { console.log(e); }
-  }, [setActiveJob, setAvailableJobs]);
+      const [item] = await Location.reverseGeocodeAsync({ latitude: job.latitude, longitude: job.longitude });
+      if (!item) return;
+      const address = [item.street, item.name, item.city].filter(Boolean).join(', ') || 'Unknown Location';
+      const update = (entry: Job) => entry.id === job.id ? { ...entry, address } : entry;
+      setAvailableJobs(jobs => jobs.map(update));
+      setActiveJob(current => current && update(current));
+      setActiveQueue(queue => queue.some(updateJob => updateJob.id === job.id) ? queue.map(update) : queue);
+    } catch (error) {
+      console.warn('Address unavailable', error);
+    }
+  }, [setActiveJob, setActiveQueue, setAvailableJobs]);
 
   useEffect(() => {
     if (!collectorId) return;
+    let active = true;
+    setFailed(false);
+    withPickupTimeout(writes.current.then(() => recoverPickupRoute(collectorId))).then(route => {
+      if (!active) return;
+      restoreRef.current(route);
+      setRestoredId(collectorId);
+      route.queue.forEach(job => void resolveAddressForJob(job));
+    }).catch(error => {
+      if (!active) return;
+      console.warn('Unable to restore pickup', error);
+      setFailed(true);
+    });
+    return () => { active = false; };
+  }, [collectorId, resolveAddressForJob, retry]);
 
-    const recoverSession = async () => {
-      console.log("Recovery: Checking for active assigned pickups for:", collectorId);
-      const { data: activePickups, error } = await supabase
-        .from('contributors')
-        .select('*')
-        .eq('status', 'assigned')
-        .eq('collector_id', collectorId)
-        .limit(1);
+  // Never overwrite storage with the first empty render during hydration.
+  const ready = !!collectorId && restoredId === collectorId;
+  const serialized = snapshot.ids.length ? JSON.stringify(snapshot) : null;
+  useEffect(() => {
+    if (!ready) return;
+    const key = routeStorageKey(collectorId);
+    writes.current = writes.current.then(() => serialized
+      ? AsyncStorage.setItem(key, serialized)
+      : AsyncStorage.removeItem(key)
+    ).catch(() => {
+      Alert.alert('Storage unavailable', 'Your route could not be saved on this device.');
+    });
+  }, [collectorId, ready, serialized]);
 
-      if (error) {
-        console.log("Recovery check failed:", error.message);
-        return;
-      }
-
-      if (activePickups && activePickups.length > 0) {
-        const c = activePickups[0];
-        console.log("Recovery: Found active pickup:", c.id);
-
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('contact_number, full_name, avatar_url')
-          .eq('id', c.id)
-          .single();
-
-        const recoveredJob: Job = {
-          id: c.id,
-          latitude: c.latitude,
-          longitude: c.longitude,
-          address: "Pickup Location",
-          wasteType: ['Plastic', 'Paper'],
-          status: 'assigned',
-          distanceLabel: "Continuing...",
-          rawDistance: 0,
-          phoneNumber: profile?.contact_number || '',
-          contributorName: profile?.full_name || 'Contributor',
-          contributorAvatar: profile?.avatar_url || ''
-        };
-
-        setActiveJob(recoveredJob);
-        setAppState('navigating');
-        resolveAddressForJob(recoveredJob);
-      }
-    };
-    recoverSession();
-  }, [collectorId, resolveAddressForJob, setActiveJob, setAppState]);
-
-  return { resolveAddressForJob };
+  const retryRestore = () => {
+    setRestoredId(null);
+    setRetry(n => n + 1);
+  };
+  return { resolveAddressForJob, ready, failed, retryRestore };
 }
