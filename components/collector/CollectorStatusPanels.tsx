@@ -12,6 +12,9 @@ interface TripInProgressPanelProps {
   colors: ThemeColors;
   isReturningFromBackground: boolean;
   onArrived: () => void;
+  onInternal: () => void;
+  progress: { current: number; total: number };
+  address: string;
   onOpenMaps: () => void;
 }
 
@@ -21,33 +24,29 @@ export function TripInProgressPanel({
   isReturningFromBackground,
   onArrived,
   onOpenMaps,
+  onInternal,
+  address,
+  progress,
 }: TripInProgressPanelProps) {
   return (
     <View style={[styles.tripPanel, { paddingBottom: bottomInset + 20 }]}>
-      {isReturningFromBackground ? (
-        <View style={{ alignItems: 'center', paddingVertical: 30 }}>
-          <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={[styles.tripStatusText, { marginTop: 10 }]}>Resuming...</Text>
-        </View>
-      ) : (
-        <>
-          <View style={styles.tripHeader}>
-            <View style={styles.pulsingDotContainer}>
-              <View style={styles.pulsingDot} />
-              <Text style={styles.tripStatusText}>Trip in Progress...</Text>
-            </View>
-            <TouchableOpacity style={styles.reopenMapsButton} onPress={onOpenMaps}>
-              <MaterialCommunityIcons name="google-maps" size={20} color="#1A73E8" />
-              <Text style={styles.reopenMapsText}>Open Maps</Text>
-            </TouchableOpacity>
-          </View>
-          <Text style={styles.tripSubText}>Navigation is active in Google Maps. Return here when you reach the location.</Text>
-          <TouchableOpacity style={styles.arrivedButtonLarge} onPress={onArrived}>
-            <MaterialCommunityIcons name="map-marker-check" size={24} color="#fff" style={{ marginRight: 8 }} />
-            <Text style={styles.buttonText}>I Have Arrived</Text>
-          </TouchableOpacity>
-        </>
-      )}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <MaterialCommunityIcons name="google-maps" size={24} color="#1A73E8" />
+        <Text style={{ color: '#475569', fontWeight: '800' }}>Google Maps · Stop {progress.current} of {progress.total}</Text>
+        {isReturningFromBackground && <ActivityIndicator color={colors.primary} />}
+      </View>
+      <Text numberOfLines={2} style={[styles.tripStatusText, { marginTop: 8 }]}>{address}</Text>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8, marginBottom: 16 }}>
+        <TouchableOpacity style={styles.reopenMapsButton} onPress={onOpenMaps}>
+          <Text style={styles.reopenMapsText}>Open Maps</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.reopenMapsButton} onPress={onInternal}>
+          <Text style={styles.reopenMapsText}>In-app map</Text>
+        </TouchableOpacity>
+      </View>
+      <TouchableOpacity style={styles.arrivedButtonLarge} onPress={onArrived}>
+        <Text style={styles.buttonText}>I Have Arrived</Text>
+      </TouchableOpacity>
     </View>
   );
 }

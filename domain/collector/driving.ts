@@ -22,3 +22,13 @@ export function drivingProgress(steps: RouteStep[], index: number, location: Coo
   }
   return { index, turnMeters, distance: meters / 1000, duration: seconds / 60 };
 }
+
+// A single fresh, slow fix must place the entire accuracy radius near the pickup.
+// Ambiguous fixes leave the manual arrival control available.
+export function arrivalSignal(distance: number, accuracy: number | null, ageMs: number, speed: number | null) {
+  if (distance > 150 || !Number.isFinite(distance)) return 'far';
+  if (accuracy == null || !Number.isFinite(accuracy) || accuracy <= 0 || accuracy > 25
+    || !Number.isFinite(ageMs) || ageMs < -2000 || ageMs > 15000) return 'uncertain';
+  if (distance + accuracy <= 45 && (speed == null || speed <= 3)) return 'arrived';
+  return 'near';
+}

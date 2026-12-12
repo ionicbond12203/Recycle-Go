@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, AppState, AppStateStatus, Dimensions, Linking, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Dimensions, Linking, Text, TouchableOpacity, View } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import MapView, { type MapMarker } from 'react-native-maps';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -42,13 +42,13 @@ import { useCollectorSafetyAdvisor } from '../../hooks/collector/useCollectorSaf
 import { useCollectorStats } from '../../hooks/collector/useCollectorStats';
 import { useCollectorTransactions } from '../../hooks/collector/useCollectorTransactions';
 import { getHaversineDistance, Point, RouteMetrics, solveRealTSP } from '../../lib/algorithms';
-import { setBackgroundCollectorId, startBackgroundLocationTracking, stopBackgroundLocationTracking } from '../../lib/backgroundLocation';
+import { useCollectorTracking } from '../../hooks/collector/useCollectorTracking';
 import {
   getRouteStopLimit,
   shouldNotifyBillableApiError,
   shouldUseDistanceMatrix,
 } from '../../lib/googleApiCostGuard';
-import { drivingProgress } from '../../domain/collector/driving';
+import { drivingProgress, arrivalSignal } from '../../domain/collector/driving';
 import { shouldRefreshRoute } from '../../lib/routeRefreshPolicy';
 import { type PickupIssue, type StoredLeg, orderedStops, remainingTrip, pickupAddress, isRoutingTestStop, routeSelection, stopProgress } from '../../domain/collector/pickupRoute';
 import { withPickupTimeout } from '../../services/collector/pickupTimeout';
@@ -141,8 +141,6 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   const [completedStops, setCompletedStops] = useState(0);
   const [arrivalHeight, setArrivalHeight] = useState(0);
   const [issue, setIssue] = useState<PickupIssue>();
-  const atPickup = useRef(false);
-  atPickup.current = appState === 'arrived';
   const [routeTotal, setRouteTotal] = useState(0);
   const [assignmentUncertain, setAssignmentUncertain] = useState(false);
   const progress = stopProgress(completedStops, activeQueue.length, routeTotal);
@@ -179,8 +177,11 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   const smoothedHeadingRef = useRef(0);
   const lastTurnDistanceRef = useRef<number | null>(null);
   const lastTurnDistanceUpdateRef = useRef(0);
-  /** Subscription object for high-frequency location tracking. */
-  const [locationSubscription, setLocationSubscription] = useState<Location.LocationSubscription | null>(null);
+  const [located, setLocated] = useState(false);
+  const [locationAttempt, setLocationAttempt] = useState(0);
+  const lastFix = useRef(0);
+  const arrivalLock = useRef(false);
+  const lastArrivalSignal = useRef('far');
 
   // --- Driving UI State ---
   /** Stores the next navigation instruction to display to the driver. */
@@ -198,8 +199,8 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     // duration, elevation gain and energy saved are all measured the same way
     // (matching the [ALGO-BENCHMARK] logs). The drawn routes sample elevation at
     // different resolutions per mode, so their values are not comparable.
-    setRouteMetrics(prev => prev ?? newMetrics);
-  }, []);
+    setRouteMetrics(prev => metricsScope === 'leg' ? newMetrics : prev ?? newMetrics);
+  }, [metricsScope]);
   const [showInnovationModal, setShowInnovationModal] = useState(false);
   const handleBillableRouteError = React.useCallback((error: unknown) => {
     console.warn('Route request failed', error);
@@ -260,6 +261,8 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   });
   const { updateSupabaseLocation } = useCollectorLocation({ collectorId, appState });
   const onTrip = appState === 'navigating' || appState === 'driving' || appState === 'arrived';
+  const onTripRef = useRef(onTrip);
+  onTripRef.current = onTrip;
   const { resolveAddressForJob, ready, failed, retryRestore } = useCollectorJobs({
     collectorId,
     setActiveJob,
@@ -291,7 +294,10 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       setRouteTotal(queue.length && saved?.total ? total : 0);
       if (saved && queue.length) selectAlgorithmMode(saved.mode);
       if (job) {
-        setRouteMetrics(saved?.metrics ?? null);
+        // A previous leg may have been drawn from a stale GPS origin.
+        // Only solver metrics describe the saved plan across sessions.
+        const solverPlan = saved?.metricsScope === 'plan' || saved?.metricsScope === 'tail';
+        setRouteMetrics(solverPlan ? saved?.metrics ?? null : null);
         setShowFullQueueRoute(!!saved?.overview && !arrived);
         setAppState(arrived ? 'arrived' : 'navigating');
         if (receipt?.status === 'pending') restorePending(receipt);
@@ -316,7 +322,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     : activeJob ? [activeJob] : availableJobs;
   const focusId = activeJob?.id;
   useEffect(() => {
-    if (appState !== 'request_received' && appState !== 'navigating') return;
+    if (!located || (appState !== 'request_received' && appState !== 'navigating')) return;
     const frame = requestAnimationFrame(() => {
       const points = fitPoints.current;
       if (!points.length) return;
@@ -326,177 +332,32 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       );
     });
     return () => cancelAnimationFrame(frame);
-  }, [appState, focusId, panelHeight, showFullQueueRoute]);
+  }, [appState, focusId, panelHeight, showFullQueueRoute, located]);
 
-  // --- AppState tracking ---
-  /** Tracks if app is returning from background to defer heavy operations */
-  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
-  const handleArrivedRef = useRef<() => void>(() => undefined);
-  const trackingActionsRef = useRef<{
-    startInternal: () => Promise<void>;
-    startExternal: () => Promise<void>;
-    stop: () => void;
-  }>({
-    startInternal: async () => {},
-    startExternal: async () => {},
-    stop: () => {},
-  });
-  const [isReturningFromBackground, setIsReturningFromBackground] = useState(false);
-
-  // --- Effects ---
-
-  /**
-   * Effect: AppState Listener for External Navigation
-   * 
-   * When using external Google Maps, the app goes to background.
-   * On returning, this effect:
-   * 1. Detects the foreground transition
-   * 2. Sets a flag to defer heavy re-renders
-   * 3. Immediately syncs location to Supabase when returning to foreground
-   */
   useEffect(() => {
-    const subscription = AppState.addEventListener('change', async (nextAppState: AppStateStatus) => {
-      // Detect transition from background to active
-      if (
-        appStateRef.current.match(/inactive|background/) &&
-        nextAppState === 'active'
-      ) {
-        // If we were in external driving mode, sync location immediately
-        if ((appState === 'driving' || appState === 'navigating') && navigationMode === 'external') {
-          console.log('App returning from background (external nav) - syncing location');
-          setIsReturningFromBackground(true);
-
-          // Immediately get and sync current location
-          try {
-            const location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-            const { latitude, longitude } = location.coords;
-            const coordinate = { latitude, longitude };
-            latestDriverLocationRef.current = coordinate;
-            setDriverLocation(coordinate);
-            setRegion((prev: typeof region) => ({ ...prev, ...coordinate }));
-            await updateSupabaseLocation(latitude, longitude);
-            console.log('Location synced after returning from Google Maps:', latitude, longitude);
-
-            // Check if arrived near contributor when returning to foreground
-            if (activeJob) {
-              const distToContributor = getHaversineDistance(latitude, longitude, activeJob.latitude, activeJob.longitude);
-              if (distToContributor < 150) {
-                console.log(`Arrived near contributor (${Math.round(distToContributor)}m) on returning from background.`);
-                handleArrivedRef.current();
-              }
-            }
-          } catch (e) {
-            console.log('Failed to sync location on foreground:', e);
-          }
-
-          // Defer UI settling
-          setTimeout(() => {
-            setIsReturningFromBackground(false);
-          }, 300);
-        }
-      }
-      appStateRef.current = nextAppState;
-    });
-
-    return () => {
-      subscription.remove();
-    };
-  }, [activeJob, appState, navigationMode, updateSupabaseLocation]);
-
-  /**
-   * Effect: Location Permission & Initial Position
-   * 
-   * Requests foreground location permission on mount.
-   * If granted, fetches current location and centers the map.
-   */
-  useEffect(() => {
-    (async () => {
-      let { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert('Permission to access location was denied');
-        return;
-      }
+    let live = true;
+    void (async () => {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (!live || status !== 'granted') return;
       setPermission(true);
-
-      try {
-        let location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Highest, mayShowUserSettingsDialog: true });
-        const initialRegion = {
-          latitude: location.coords.latitude,
-          longitude: location.coords.longitude,
-          latitudeDelta: 0.05,
-          longitudeDelta: 0.05,
-        };
-        setRegion(initialRegion);
-        setDriverLocation({ latitude: initialRegion.latitude, longitude: initialRegion.longitude });
-        setRouteOrigin({ latitude: initialRegion.latitude, longitude: initialRegion.longitude });
-        latestDriverLocationRef.current = { latitude: initialRegion.latitude, longitude: initialRegion.longitude };
-        routeOriginRef.current = { latitude: initialRegion.latitude, longitude: initialRegion.longitude };
-
-        if (mapRef.current && !atPickup.current) {
-          mapRef.current.animateToRegion(initialRegion, 1000);
-        }
-
-        // Initial location upload to Supabase
-        await updateSupabaseLocation(location.coords.latitude, location.coords.longitude);
-        console.log("Initial location synced to Supabase on mount");
-      } catch (error) {
-        console.log("Error getting initial location:", error);
-        // Fallback to a default location or just don't crash
-      }
-    })();
-  }, [updateSupabaseLocation]);
-
-  /**
-   * Effect: Location Tracking Toggle
-   * 
-   * Monitors `appState` and `navigationMode` to decide tracking behavior.
-   * - 'internal' driving: foreground high-frequency tracking with camera
-   * - 'external' driving: BACKGROUND location tracking (works when app is in background)
-   * - 'navigating'/'arrived': foreground tracking for Supabase sync
-   */
-  useEffect(() => {
-    // Set collector ID for background task
-    if (collectorId) {
-      setBackgroundCollectorId(collectorId);
-    }
-
-    // Sync location whenever collector is on an active job
-    if (appState === 'navigating' || appState === 'driving' || appState === 'arrived') {
-      if (appState === 'driving' && navigationMode === 'internal') {
-        // Full foreground tracking with camera updates
-        stopBackgroundLocationTracking();
-        trackingActionsRef.current.startInternal();
-      } else if (appState === 'driving' && navigationMode === 'external') {
-        // BACKGROUND tracking for Google Maps navigation
-        trackingActionsRef.current.stop();
-        startBackgroundLocationTracking().then(success => {
-          if (success) {
-            console.log('Background location tracking enabled');
-          } else {
-            // Fallback to foreground tracking
-            console.log('Background tracking failed, using foreground fallback');
-            trackingActionsRef.current.startExternal();
-          }
-        });
-      } else {
-        // navigating or arrived: foreground tracking
-        // Also do an immediate one-shot location sync so contributor can see collector
-        // position right after acceptance (before the watcher fires its first update)
-        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
-          .then(loc => updateSupabaseLocation(loc.coords.latitude, loc.coords.longitude))
-          .catch(e => console.log('Immediate navigating sync failed:', e));
-        trackingActionsRef.current.startExternal();
-      }
-    } else {
-      trackingActionsRef.current.stop();
-      stopBackgroundLocationTracking();
-    }
-
-    return () => {
-      trackingActionsRef.current.stop();
-      stopBackgroundLocationTracking();
-    };
-  }, [appState, navigationMode, collectorId, updateSupabaseLocation]);
+      const fix = await withPickupTimeout(Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Highest, mayShowUserSettingsDialog: true,
+      }), 12000);
+      if (!live || lastFix.current || Date.now() - fix.timestamp > 15000) return;
+      lastFix.current = fix.timestamp;
+      const { latitude, longitude } = fix.coords;
+      const coordinate = { latitude, longitude };
+      const initialRegion = { ...coordinate, latitudeDelta: 0.05, longitudeDelta: 0.05 };
+      setRegion(initialRegion);
+      setDriverLocation(coordinate);
+      latestDriverLocationRef.current = coordinate;
+      setStableRouteOrigin(coordinate);
+      setLocated(true);
+      if (!onTripRef.current) mapRef.current?.animateToRegion(initialRegion, 500);
+      await updateSupabaseLocation(latitude, longitude);
+    })().catch(error => console.warn('Initial location unavailable', error));
+    return () => { live = false; };
+  }, [updateSupabaseLocation, locationAttempt]);
 
   // --- Helpers ---
 
@@ -552,102 +413,55 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     updateSupabaseLocation(coordinate.latitude, coordinate.longitude);
   };
 
-  // getDistance is now imported from ../../lib/algorithms
-
-  /**
-   * Checks if the collector is close enough to the contributor's location
-   * to trigger the "Arrived" features (threshold: 150 meters).
-   * This is a fallback and auto-trigger for apartments/gated communities.
-   */
-  function checkArrivedThreshold(lat: number, lng: number) {
-    // Only auto-arrive while actively DRIVING (not while in 'navigating' overview mode)
-    // This prevents premature job completion before the collector even starts moving
-    if (appState === 'driving' && activeJob) {
-      const dist = getHaversineDistance(lat, lng, activeJob.latitude, activeJob.longitude);
-      if (dist < 150) {
-        console.log(`Auto-arrived! Distance to contributor: ${Math.round(dist)}m (< 150m)`);
+  const isReturningFromBackground = useCollectorTracking({
+    collectorId, jobId: activeJob?.id, state: appState, mode: navigationMode,
+    onFailure: () => showToast('GPS unavailable · Check location access'),
+    onFix: (fix, resumed) => {
+      const now = Date.now();
+      const age = now - fix.timestamp;
+      if (!activeJob || age > 15000 || age < -2000 || lastFix.current > fix.timestamp) return;
+      const { latitude, longitude, accuracy, heading, speed } = fix.coords;
+      const coordinate = { latitude, longitude };
+      const first = !lastFix.current;
+      lastFix.current = fix.timestamp;
+      latestDriverLocationRef.current = coordinate;
+      if (first) {
+        setStableRouteOrigin(coordinate);
+        setLocated(true);
+        setPermission(true);
+      }
+      const bearing = smoothHeading(heading);
+      maybeUpdateDriverMarker(coordinate, now);
+      if (resumed) lastSupabaseSyncRef.current = 0;
+      maybeSyncCollectorLocation(coordinate, now);
+      if (appState !== 'driving') return;
+      const distance = getHaversineDistance(latitude, longitude, activeJob.latitude, activeJob.longitude);
+      const arrival = arrivalSignal(distance, accuracy, age, speed);
+      if (arrival === 'arrived') {
         handleArrived();
+        return;
       }
-    }
-  }
-
-  // --- Tracking Logic ---
-
-  /**
-   * Starts high-accuracy location tracking.
-   * - Used during Navigation/Driving modes.
-   * - Updates the map camera to follow the user.
-   * - Syncs location to Supabase for the Contributor to see.
-   * - Checks progress against the active route steps.
-   */
-  const startLocationTracking = async () => {
-    if (locationSubscription) locationSubscription.remove();
-    const sub = await Location.watchPositionAsync(
-      { accuracy: Location.Accuracy.High, distanceInterval: 5 },
-      (newLocation) => {
-        const { latitude, longitude, heading } = newLocation.coords;
-        const coordinate = { latitude, longitude };
-        const now = Date.now();
-
-        latestDriverLocationRef.current = coordinate;
-        maybeUpdateDriverMarker(coordinate, now);
-        maybeRefreshRouteOrigin(coordinate, now);
-
-        const bearing = smoothHeading(heading);
-        if (followCamera.current && mapRef.current && now - lastCameraUpdateRef.current >= CAMERA_UPDATE_INTERVAL_MS) {
-          lastCameraUpdateRef.current = now;
-          mapRef.current.animateCamera({
-            center: coordinate,
-            heading: northUpRef.current ? 0 : bearing,
-            pitch: DRIVING_VIEW_CONFIG.pitch,
-            zoom: DRIVING_VIEW_CONFIG.zoom,
-            altitude: DRIVING_VIEW_CONFIG.altitude
-          }, { duration: CAMERA_UPDATE_INTERVAL_MS });
-        }
-
-        maybeSyncCollectorLocation(coordinate, now);
-        if (newLocation.coords.accuracy != null && newLocation.coords.accuracy <= 35) checkProgress(coordinate);
-        checkArrivedThreshold(latitude, longitude);
+      if (resumed || arrival !== lastArrivalSignal.current) {
+        lastArrivalSignal.current = arrival;
+        if (arrival === 'uncertain') showToast('Weak GPS · Confirm arrival manually');
+        else if (arrival === 'near') showToast('Near pickup · Check the address');
       }
-    );
-    setLocationSubscription(sub);
-  };
-
-  const stopLocationTracking = () => {
-    if (locationSubscription) {
-      locationSubscription.remove();
-      setLocationSubscription(null);
-    }
-  };
-
-  /**
-   * Starts lighter location tracking for external navigation mode.
-   * Only syncs location to Supabase so contributors can see the collector.
-   * Uses lower frequency (10m intervals) to conserve battery.
-   */
-  const startExternalModeLocationSync = async () => {
-    if (locationSubscription) locationSubscription.remove();
-    const sub = await Location.watchPositionAsync(
-      { accuracy: Location.Accuracy.High, distanceInterval: 10 },
-      (newLocation) => {
-        smoothHeading(newLocation.coords.heading);
-        const { latitude, longitude } = newLocation.coords;
-        const coordinate = { latitude, longitude };
-        const now = Date.now();
-        latestDriverLocationRef.current = coordinate;
-        maybeUpdateDriverMarker(coordinate, now);
-        maybeSyncCollectorLocation(coordinate, now);
-        checkArrivedThreshold(latitude, longitude);
+      if (navigationMode === 'external') {
+        if (resumed) mapRef.current?.animateCamera({ center: coordinate, zoom: 16, pitch: 0 });
+        return;
       }
-    );
-    setLocationSubscription(sub);
-  };
-
-  trackingActionsRef.current = {
-    startInternal: startLocationTracking,
-    startExternal: startExternalModeLocationSync,
-    stop: stopLocationTracking,
-  };
+      if (accuracy == null || accuracy <= 0 || accuracy > 35) return;
+      maybeRefreshRouteOrigin(coordinate, now);
+      if (followCamera.current && now - lastCameraUpdateRef.current >= CAMERA_UPDATE_INTERVAL_MS) {
+        lastCameraUpdateRef.current = now;
+        mapRef.current?.animateCamera({
+          center: coordinate, heading: northUpRef.current ? 0 : bearing,
+          pitch: DRIVING_VIEW_CONFIG.pitch, zoom: DRIVING_VIEW_CONFIG.zoom, altitude: DRIVING_VIEW_CONFIG.altitude,
+        }, { duration: CAMERA_UPDATE_INTERVAL_MS });
+      }
+      checkProgress(coordinate);
+    },
+  });
 
   const checkProgress = (coordinate: Coordinate) => {
     const steps = routeStepsRef.current;
@@ -716,6 +530,8 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         longitudeDelta: 0.05
       };
       setPermission(true);
+      setLocated(true);
+      lastFix.current = location.timestamp;
       smoothHeading(location.coords.heading);
       const freshCoordinate = { latitude: freshRegion.latitude, longitude: freshRegion.longitude };
       latestDriverLocationRef.current = freshCoordinate;
@@ -928,6 +744,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         distance: '0 m',
         icon: 'navigation',
       });
+      arrivalLock.current = false;
       setActiveJob(job);
       setShowFullQueueRoute(overview);
       setAvailableJobs([]);
@@ -979,10 +796,30 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     setActiveJob(job);
   };
 
-  const openMapsNavigation = () => {
-    if (!activeJob) return;
-    const url = `https://www.google.com/maps/dir/?api=1&destination=${activeJob.latitude},${activeJob.longitude}&travelmode=driving`;
-    Linking.openURL(url).catch(err => Alert.alert("Error", "Could not open map app."));
+  const openingMaps = useRef(false);
+  const openMapsNavigation = async () => {
+    if (!activeJob || openingMaps.current) return;
+    openingMaps.current = true;
+    const destination = activeJob.latitude + ',' + activeJob.longitude;
+    try {
+      try {
+        await Linking.openURL('google.navigation:q=' + destination + '&mode=d');
+      } catch {
+        await Linking.openURL('https://www.google.com/maps/dir/?api=1&destination=' + destination + '&travelmode=driving&dir_action=navigate');
+      }
+      if (currentRoute.current !== routeIdentity) return;
+      arrivalLock.current = false;
+      setShowFullQueueRoute(false);
+      setNavigationMode('external');
+      setAppState('driving');
+      mapRef.current?.animateCamera({ center: latestDriverLocationRef.current, pitch: 0, heading: 0, zoom: 16 });
+    } catch {
+      Alert.alert('Maps unavailable', 'Continue with in-app navigation?', [
+        { text: 'Cancel' }, { text: 'Use In-App Map', onPress: startInternal },
+      ]);
+    } finally {
+      openingMaps.current = false;
+    }
   };
 
   const recenter = (toggle = false) => {
@@ -1001,6 +838,8 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   };
 
   const startInternal = () => {
+    if (currentRoute.current !== routeIdentity) return;
+    arrivalLock.current = false;
     setShowFullQueueRoute(false);
     setStableRouteOrigin(latestDriverLocationRef.current);
     setNavigationMode('internal');
@@ -1012,19 +851,19 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
 
   const handleStartRide = () => {
     Alert.alert(t('collector.startNav'), t('collector.chooseNav'), [
-      { text: "Open Google Maps", onPress: () => { setNavigationMode('external'); setAppState('driving'); openMapsNavigation(); if (mapRef.current) mapRef.current.animateCamera({ center: latestDriverLocationRef.current, pitch: 0, zoom: 16 }); } },
+      { text: "Open Google Maps", onPress: openMapsNavigation },
       { text: "Use In-App Map", onPress: startInternal, style: "default" },
       { text: t('common.cancel'), style: "cancel" }
     ]);
   };
 
   function handleArrived() {
-    if (!activeJob || hasPendingWeightConfirmation) return;
+    if (!activeJob || hasPendingWeightConfirmation || arrivalLock.current || appState === 'arrived') return;
+    arrivalLock.current = true;
+    setOverviewOpen(false);
     setAppState('arrived');
-    stopLocationTracking();
   }
 
-  handleArrivedRef.current = handleArrived;
 
   const callContributor = () => {
     const number = activeJob?.phoneNumber?.replace(/[\s()-]/g, '');
@@ -1055,7 +894,6 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     setActiveQueue(remaining);
     setActiveJob(null);
     setRouteInfo(null);
-    stopLocationTracking();
     if (remaining.length) {
       void startRoute(remaining, true);
     } else {
@@ -1174,6 +1012,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         mapType={mapType}
         region={region}
         permission={permission}
+        located={located}
         driverLocation={driverLocation}
         routeOrigin={routeOrigin}
         appState={appState}
@@ -1195,6 +1034,14 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         onRouteError={onRouteError}
       />
 
+      {!located && onTrip && (
+        <TouchableOpacity
+          style={{ position: 'absolute', top: insets.top + 12, left: 16, backgroundColor: '#334155', borderRadius: 16, padding: 12 }}
+          onPress={() => setLocationAttempt(value => value + 1)}
+        >
+          <Text style={{ color: '#FFF' }}>Waiting for GPS · Retry</Text>
+        </TouchableOpacity>
+      )}
       {routeFailed && onTrip && (
         <TouchableOpacity
           style={{ position: 'absolute', top: insets.top + (appState === 'driving' && navigationMode === 'internal' ? 194 : 14),
@@ -1461,6 +1308,9 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
           colors={colors}
           isReturningFromBackground={isReturningFromBackground}
           onArrived={handleArrived}
+          address={activeJob ? pickupAddress(activeJob) : ''}
+          progress={progress}
+          onInternal={startInternal}
           onOpenMaps={openMapsNavigation}
         />
       )}

@@ -58,19 +58,19 @@ TaskManager.defineTask(BACKGROUND_LOCATION_TASK, async ({ data, error }) => {
  * Call this when collector starts external navigation
  */
 export const startBackgroundLocationTracking = async () => {
-    const { status: foregroundStatus } = await Location.requestForegroundPermissionsAsync();
+    const { status: foregroundStatus } = await Location.getForegroundPermissionsAsync();
     if (foregroundStatus !== 'granted') {
         console.log('Foreground location permission denied');
         return false;
     }
 
-    const { status: backgroundStatus } = await Location.requestBackgroundPermissionsAsync();
+    const { status: backgroundStatus } = await Location.getBackgroundPermissionsAsync();
     if (backgroundStatus !== 'granted') {
         console.log('Background location permission denied');
         return false;
     }
 
-    const isTaskDefined = await TaskManager.isTaskRegisteredAsync(BACKGROUND_LOCATION_TASK);
+    const isTaskDefined = TaskManager.isTaskDefined(BACKGROUND_LOCATION_TASK);
 
     if (!isTaskDefined) {
         console.log('Background task not defined');

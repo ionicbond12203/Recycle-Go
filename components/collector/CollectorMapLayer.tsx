@@ -43,6 +43,7 @@ interface CollectorMapLayerProps {
   mapType: MapType;
   region: Coordinate & { latitudeDelta: number; longitudeDelta: number };
   permission: boolean;
+  located: boolean;
   driverLocation: Coordinate;
   routeOrigin: Coordinate;
   appState: CollectorAppState;
@@ -136,6 +137,7 @@ export default function CollectorMapLayer({
   mapType,
   region,
   permission,
+  located,
   driverLocation,
   routeOrigin,
   appState,
@@ -202,7 +204,7 @@ export default function CollectorMapLayer({
       moveOnMarkerPress={false}
       mapPadding={{ top: appState === 'driving' && navigationMode === 'internal' ? height * 0.25 : 0, bottom: 0, left: 0, right: 0 }}
     >
-      {permission && (activeJob || appState === 'request_received') && (
+      {located && (activeJob || appState === 'request_received') && (
         <Marker ref={collectorMarkerRef} coordinate={driverLocation} title="You" flat rotation={heading} anchor={{ x: 0.5, y: 0.5 }} zIndex={4}>
           <View style={styles.truckIconContainer}><MaterialCommunityIcons name="navigation" size={22} color="#FFF" /></View>
         </Marker>
@@ -223,7 +225,7 @@ export default function CollectorMapLayer({
         activeQueue.map((job, index) => (
           <StopMarker key={job.id} job={job} index={completedStops + index + 1} current={activeJob?.id === job.id} />
         ))}
-      {(appState === 'navigating' || appState === 'driving' || appState === 'arrived') && activeJob && algorithmMode === 'green' && routeStops.length > 0 && (
+      {(appState === 'navigating' || appState === 'driving' || appState === 'arrived') && located && activeJob && algorithmMode === 'green' && routeStops.length > 0 && (
         <GreenRoutePolyline
           key={activeJob.id}
           routeKey={routeKey}
@@ -237,7 +239,7 @@ export default function CollectorMapLayer({
           onRouteError={onRouteError}
         />
       )}
-      {(appState === 'navigating' || appState === 'driving' || appState === 'arrived') && activeJob && algorithmMode === 'standard' && (
+      {(appState === 'navigating' || appState === 'driving' || appState === 'arrived') && located && activeJob && algorithmMode === 'standard' && (
         <GuardedDirectionsPolyline
           key={activeJob.id}
           retry={retry}

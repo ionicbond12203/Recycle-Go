@@ -1,4 +1,4 @@
-import { drivingProgress } from '../domain/collector/driving.ts';
+import { arrivalSignal, drivingProgress } from '../domain/collector/driving.ts';
 import { getIconForManeuver, stripHtml } from '../hooks/collector/collectorNavigationHelpers.ts';
 import assert from 'node:assert/strict';
 import { checkQueueOwnership, orderedStops, remainingTrip, isRoutingTestStop, parsePickupWeight, pickupAddress, pickupName, readPickupRoute, restoreOrder, routeSelection, stopProgress } from '../domain/collector/pickupRoute.ts';
@@ -17,6 +17,15 @@ assert.equal(pickupAddress({ address: '  Main St ', latitude: 2.25, longitude: 1
 assert.equal(stripHtml('Head <b>north</b><div>towards A &amp; B</div>'), 'Head north towards A & B');
 assert.equal(getIconForManeuver('uturn-left'), 'arrow-u-left-top');
 assert.equal(getIconForManeuver('roundabout-right'), 'rotate-right');
+assert.equal(arrivalSignal(15, 6, 100, 1), 'arrived');
+assert.equal(arrivalSignal(15, 6, 100, 10), 'near');
+assert.equal(arrivalSignal(35, 20, 100, null), 'near');
+assert.equal(arrivalSignal(140, 5, 100, 0), 'near');
+assert.equal(arrivalSignal(160, 5, 100, 0), 'far');
+assert.equal(arrivalSignal(1, 3, 60000, 0), 'uncertain');
+for (const accuracy of [null, 0, -1, 100, NaN]) {
+  assert.equal(arrivalSignal(1, accuracy, 50, 0), 'uncertain');
+}
 const steps = [1, 2].map(n => ({
   html_instructions: 'Continue', distance: { text: '120 m', value: 120 }, duration: { value: 60 },
   start_location: { lat: 0, lng: (n - 1) / 1000 }, end_location: { lat: 0, lng: n / 1000 },

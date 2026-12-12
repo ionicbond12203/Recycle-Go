@@ -1,0 +1,73 @@
+import * as Location from 'expo-location';
+import { useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
+import { setBackgroundCollectorId, startBackgroundLocationTracking, stopBackgroundLocationTracking } from '../../lib/backgroundLocation';
+import { withPickupTimeout } from '../../services/collector/pickupTimeout';
+import type { CollectorAppState } from '../../types';
+import type { NavigationMode } from '../../types/collector';
+
+interface Options {
+  collectorId: string;
+  jobId?: string;
+  state: CollectorAppState;
+  mode: NavigationMode;
+  onFix: (location: Location.LocationObject, resumed: boolean) => void;
+  onFailure: () => void;
+}
+
+// Serialize native task changes even across a fast stop/start or a session change.
+let backgroundChange = Promise.resolve();
+function schedule(change: () => Promise<unknown>) {
+  backgroundChange = backgroundChange.then(change).then(() => {}).catch(error => {
+    console.warn('Background location unavailable', error);
+  });
+}
+
+export function useCollectorTracking({ collectorId, jobId, state, mode, onFix, onFailure }: Options) {
+  const callbacks = useRef({ onFix, onFailure });
+  callbacks.current = { onFix, onFailure };
+  const [resuming, setResuming] = useState(false);
+  useEffect(() => {
+    setResuming(false);
+    if (!jobId || (state !== 'navigating' && state !== 'driving' && state !== 'arrived')) return;
+    let live = true;
+    let sequence = 0;
+    let watcher: Location.LocationSubscription | undefined;
+    const internal = state === 'driving' && mode === 'internal';
+    const external = state === 'driving' && mode === 'external';
+    const fail = () => { if (live) callbacks.current.onFailure(); };
+    // Foreground updates are still needed after returning from an external app.
+    void Location.watchPositionAsync(
+      { accuracy: Location.Accuracy.High, distanceInterval: internal ? 5 : 10 },
+      fix => { if (live) callbacks.current.onFix(fix, false); }, fail,
+    ).then(sub => {
+      if (live) watcher = sub;
+      else sub.remove();
+    }).catch(fail);
+
+    if (external) schedule(async () => {
+      if (!live) return;
+      setBackgroundCollectorId(collectorId);
+      await startBackgroundLocationTracking();
+    });
+    const listener = external && AppState.addEventListener('change', next => {
+      const token = ++sequence;
+      if (next !== 'active') return;
+      setResuming(true);
+      void withPickupTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }), 8000)
+        .then(fix => { if (live && token === sequence) callbacks.current.onFix(fix, true); })
+        .catch(() => { if (token === sequence) fail(); })
+        .finally(() => { if (live && token === sequence) setResuming(false); });
+    });
+    return () => {
+      live = false;
+      watcher?.remove();
+      if (listener) listener.remove();
+      if (external) {
+        setBackgroundCollectorId(null);
+        schedule(stopBackgroundLocationTracking);
+      }
+    };
+  }, [collectorId, jobId, state, mode]);
+  return resuming;
+}
