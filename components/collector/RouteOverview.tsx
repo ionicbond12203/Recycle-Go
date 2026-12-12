@@ -3,10 +3,13 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../contexts/ThemeContext';
 import { pickupAddress } from '../../domain/collector/pickupRoute';
+import { getHaversineDistance } from '../../domain/geo/distance';
+import type { Coordinate } from '../../types/collector';
 import type { Job } from '../../types';
 
 interface Props {
   queue: Job[];
+  origin: Coordinate | null;
   completed: number;
   history: string[];
   total: number;
@@ -19,11 +22,17 @@ interface Props {
 }
 
 export default function RouteOverview({
-  queue, completed, history, total, trip, busy, onClose, onFocus, onSkip, onOptimize,
+  queue, origin, completed, history, total, trip, busy, onClose, onFocus, onSkip, onOptimize,
 }: Props) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const skipped = total - completed - queue.length;
+  // Skipping a stop can invalidate road segments. Keep previews local until
+  // a complete set of legs is available again.
+  const directKm = origin && queue.reduce((sum, job, i) => {
+    const from = i === 0 ? origin : queue[i - 1];
+    return sum + getHaversineDistance(from.latitude, from.longitude, job.latitude, job.longitude) / 1000;
+  }, 0);
   const primary = { color: colors.primary, fontWeight: '800' as const };
   const muted = { color: colors.textSecondary, fontSize: 13 };
   return (
@@ -39,7 +48,7 @@ export default function RouteOverview({
           </View>
           <Text style={muted}>{completed} completed · {queue.length} remaining{skipped > 0 ? ' · ' + skipped + ' removed' : ''}</Text>
           <Text style={[primary, { marginVertical: 10 }]}>
-            {trip ? trip.distance.toFixed(2) + ' km · ' + Math.ceil(trip.duration) + ' min remaining' : 'Remaining distance unavailable'}
+            {trip ? trip.distance.toFixed(2) + ' km · ' + Math.ceil(trip.duration) + ' min remaining' : directKm != null ? directKm.toFixed(2) + ' km · straight-line estimate' : 'Waiting for GPS'}
           </Text>
           <ScrollView style={{ flexShrink: 1 }}>
             {Array.from({ length: completed }, (_, i) => (

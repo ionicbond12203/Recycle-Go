@@ -318,9 +318,11 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   const [overviewHeight, setOverviewHeight] = useState(0);
   const panelHeight = appState === 'navigating' ? overviewHeight : 120 + insets.bottom + (activeJob ? previewHeight : 76);
   const fitPoints = useRef<Job[]>([]);
-  fitPoints.current = appState === 'navigating' && showFullQueueRoute ? activeQueue
+  const [previewQueue, setPreviewQueue] = useState(false);
+  fitPoints.current = (appState === 'navigating' && showFullQueueRoute) || (appState === 'request_received' && previewQueue && activeQueue.length) ? activeQueue
     : activeJob ? [activeJob] : availableJobs;
   const focusId = activeJob?.id;
+  const fitOrder = fitPoints.current.map(job => job.id).join(',');
   useEffect(() => {
     if (!located || (appState !== 'request_received' && appState !== 'navigating')) return;
     const frame = requestAnimationFrame(() => {
@@ -328,11 +330,11 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       if (!points.length) return;
       mapRef.current?.fitToCoordinates(
         [latestDriverLocationRef.current, ...points.map(({ latitude, longitude }) => ({ latitude, longitude }))],
-        { edgePadding: { top: 88, right: 84, bottom: 44, left: 44 }, animated: true }
+        { edgePadding: { top: 88, right: 110, bottom: 44, left: 44 }, animated: true }
       );
     });
     return () => cancelAnimationFrame(frame);
-  }, [appState, focusId, panelHeight, showFullQueueRoute, located]);
+  }, [appState, focusId, fitOrder, panelHeight, showFullQueueRoute, located]);
 
   useEffect(() => {
     let live = true;
@@ -584,6 +586,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
 
   // Tapping a marker selects it in the request popup; item details open from the popup.
   const handleMarkerPress = (job: Job) => {
+    setPreviewQueue(false);
     const neighbours = availableJobs.filter(other =>
       getHaversineDistance(job.latitude, job.longitude, other.latitude, other.longitude) < 30);
     if (neighbours.length > 1) {
@@ -648,6 +651,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   };
 
   const handleAddAllFromList = () => {
+    setPreviewQueue(true);
     const added = addJobsToQueue(listedJobs);
     setNearbyChoices([]);
     setShowContributorListModal(false);
@@ -657,12 +661,14 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
 
   /** Deselect the current contributor but keep the search results and route queue. */
   const handleCloseRequest = () => {
+    setPreviewQueue(false);
     setActiveJob(null);
     setRouteInfo(null);
   };
 
   /** Leave the search: clears results and the route queue. */
   const handleEndSearch = () => {
+    setPreviewQueue(false);
     setHistory([]);
     setLegs([]);
     setCompletedStops(0);
@@ -727,6 +733,8 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       if (!continuing) {
         setMetricsScope(overview ? 'plan' : 'leg');
         setLegs([]);
+      } else if (metricsScope === 'tail') {
+        setMetricsScope('plan');
       } else if (metricsScope === 'leg') {
         metrics = null;
       }
@@ -791,6 +799,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
    * the collector and the selected contributor.
    */
   const handleSelectContributor = (job: Job) => {
+    setPreviewQueue(false);
     setNearbyChoices([]);
     setShowContributorListModal(false);
     setActiveJob(job);
@@ -889,7 +898,10 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     setIssue(undefined);
     setLastTransaction(receipt);
     setOverviewOpen(false);
-    setHistory(previous => [...previous.slice(0, completedStops), pickupAddress(activeJob)]);
+    setHistory(previous => [
+      ...Array.from({ length: completedStops }, (_, i) => previous[i] || 'Stop ' + (i + 1)),
+      pickupAddress(activeJob),
+    ]);
     setCompletedStops(count => count + 1);
     setActiveQueue(remaining);
     setActiveJob(null);
@@ -995,10 +1007,16 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       mapRef.current?.animateCamera({ center: { latitude: job.latitude, longitude: job.longitude }, heading: 0, pitch: 0, zoom: 17 });
     } else {
       mapRef.current?.fitToCoordinates([latestDriverLocationRef.current, ...activeQueue.map(({ latitude, longitude }) => ({ latitude, longitude }))],
-        { animated: true, edgePadding: { top: 100, right: 80, bottom: appState === 'driving' ? 180 : 50, left: 50 } });
+        { animated: true, edgePadding: { top: 100, right: 110, bottom: appState === 'driving' ? (navigationMode === 'external' ? 300 : 180) : 50, left: 50 } });
     }
   };
 
+  const roadTrip = remainingTrip(activeQueue.map(job => job.id), legs.map(leg =>
+    leg.id === activeJob?.id && routeInfo ? { ...leg, ...routeInfo } : leg));
+  const trip = roadTrip ?? (metricsScope === 'tail' && routeInfo && routeMetrics ? {
+    distance: routeInfo.distance + routeMetrics.distance / 1000,
+    duration: routeInfo.duration + routeMetrics.duration / 60,
+  } : null);
   const handleMapTypeToggle = () => setMapType((prev: MapType) => (prev === 'standard' ? 'satellite' : prev === 'satellite' ? 'hybrid' : 'standard'));
 
   return (
@@ -1054,8 +1072,8 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       {overviewOpen && onTrip && !hasPendingWeightConfirmation && (
         <RouteOverview
           queue={activeQueue} completed={completedStops} total={progress.total} history={history}
-          trip={remainingTrip(activeQueue.map(job => job.id), legs.map(leg =>
-            leg.id === activeJob?.id && routeInfo ? { ...leg, ...routeInfo } : leg))}
+          trip={trip}
+          origin={located ? latestDriverLocationRef.current : null}
           busy={editingRoute}
           onClose={() => setOverviewOpen(false)}
           onFocus={focusRoute}
@@ -1405,7 +1423,8 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         }}
         onOptimizeRoute={(mode) => {
           setIsEcoBotOpen(false);
-          if (onTrip) void editQueue(mode);
+          if (onTrip && !hasPendingWeightConfirmation) void editQueue(mode);
+          else if (onTrip) Alert.alert('Weight confirmation pending', 'Finish the current pickup before editing this route.');
           else selectAlgorithmMode(mode);
         }}
         onMarkArrived={() => {
