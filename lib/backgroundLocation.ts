@@ -9,6 +9,7 @@
  */
 
 import * as Location from 'expo-location';
+import { PermissionsAndroid, Platform } from 'react-native';
 import * as TaskManager from 'expo-task-manager';
 import { SUPABASE_SYNC_INTERVAL_MS } from '../constants/CollectorNavigation';
 import { supabase } from './supabase';
@@ -64,6 +65,9 @@ export const startBackgroundLocationTracking = async () => {
         return false;
     }
 
+    // Some Android builds intentionally include foreground location only.
+    if (Platform.OS === 'android' && Platform.Version >= 29 &&
+        !await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.ACCESS_BACKGROUND_LOCATION)) return false;
     const { status: backgroundStatus } = await Location.getBackgroundPermissionsAsync();
     if (backgroundStatus !== 'granted') {
         console.log('Background location permission denied');
