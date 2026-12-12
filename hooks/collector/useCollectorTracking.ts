@@ -27,6 +27,23 @@ export function useCollectorTracking({ collectorId, jobId, state, mode, onFix, o
   const callbacks = useRef({ onFix, onFailure });
   callbacks.current = { onFix, onFailure };
   const [resuming, setResuming] = useState(false);
+  const external = state === 'driving' && mode === 'external';
+  useEffect(() => {
+    if (!external || !jobId) return;
+    let live = true;
+    schedule(async () => {
+      if (!live) return;
+      setBackgroundCollectorId(collectorId);
+      await startBackgroundLocationTracking();
+    });
+    return () => {
+      live = false;
+      setBackgroundCollectorId(null);
+      schedule(stopBackgroundLocationTracking);
+    };
+  }, [collectorId, external, jobId]);
+
+  // Switching between internal and external guidance uses the same foreground watch.
   useEffect(() => {
     setResuming(false);
     if (!jobId || (state !== 'navigating' && state !== 'driving' && state !== 'arrived')) return;
@@ -34,7 +51,6 @@ export function useCollectorTracking({ collectorId, jobId, state, mode, onFix, o
     let sequence = 0;
     let watcher: Location.LocationSubscription | undefined;
     const driving = state === 'driving';
-    const external = state === 'driving' && mode === 'external';
     const fail = () => { if (live) callbacks.current.onFailure(); };
     // Foreground updates are still needed after returning from an external app.
     void Location.watchPositionAsync(
@@ -46,11 +62,6 @@ export function useCollectorTracking({ collectorId, jobId, state, mode, onFix, o
       else sub.remove();
     }).catch(fail);
 
-    if (external) schedule(async () => {
-      if (!live) return;
-      setBackgroundCollectorId(collectorId);
-      await startBackgroundLocationTracking();
-    });
     const listener = driving && AppState.addEventListener('change', next => {
       const token = ++sequence;
       if (next !== 'active') return;
@@ -64,11 +75,7 @@ export function useCollectorTracking({ collectorId, jobId, state, mode, onFix, o
       live = false;
       watcher?.remove();
       if (listener) listener.remove();
-      if (external) {
-        setBackgroundCollectorId(null);
-        schedule(stopBackgroundLocationTracking);
-      }
     };
-  }, [collectorId, jobId, state, mode]);
+  }, [collectorId, jobId, state]);
   return resuming;
 }

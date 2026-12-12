@@ -27,7 +27,7 @@ const lightGuidanceStyle = [
   { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#B9DEFA' }] },
 ];
 
-function StopMarker({ job, index, selected, current, onPress }: {
+const StopMarker = React.memo(function StopMarker({ job, index, selected, current, onPress }: {
   job: Job; index: number; selected?: boolean; current?: boolean; onPress?: () => void;
 }) {
   const copy = useCollectorText();
@@ -48,7 +48,7 @@ function StopMarker({ job, index, selected, current, onPress }: {
       <View style={[styles.pinPointer, { alignSelf: 'center', borderTopColor: color }]} />
     </Marker>
   );
-}
+});
 
 interface CollectorMapLayerProps {
   onReady: (map: MapView) => void;
@@ -194,7 +194,7 @@ export default function CollectorMapLayer({
       .map((job) => ({ latitude: job.latitude, longitude: job.longitude })),
     [showFullQueueRoute, appState, activeQueue, activeJob]
   );
-  const routeKey = [
+  const routeKey = React.useMemo(() => [
     activeJob?.id || 'route',
     retry,
     JSON.stringify(routeStops),
@@ -204,10 +204,32 @@ export default function CollectorMapLayer({
     showFullQueueRoute && appState === 'navigating'
       ? activeQueue.map((job: Job) => job.id).join('-')
       : 'active-leg',
-  ].join(':');
+  ].join(':'), [activeJob?.id, retry, routeStops, algorithmMode, routeOrigin, showFullQueueRoute, appState, activeQueue]);
+
+  const press = React.useRef(onMarkerPress);
+  press.current = onMarkerPress;
+  const markers = React.useMemo(() => {
+    if (appState === 'request_received') {
+      const order = new Map(activeQueue.map((job, index) => [job.id, index + 1]));
+      return availableJobs.map(job => (
+        <StopMarker key={job.id} job={job} selected={activeJob?.id === job.id} index={order.get(job.id) ?? 0}
+          onPress={() => {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            press.current(job);
+          }} />
+      ));
+    }
+    if (appState !== 'navigating' && appState !== 'driving' && !arrived) return null;
+    return activeQueue.map((job, index) => (
+      <StopMarker key={job.id} job={job} index={completedStops + index + 1} current={activeJob?.id === job.id} />
+    ));
+  }, [appState, activeJob?.id, availableJobs, activeQueue, completedStops, arrived]);
 
   const latestKey = React.useRef(routeKey);
-  latestKey.current = routeKey;
+  React.useEffect(() => {
+    latestKey.current = routeKey;
+    return () => { latestKey.current = ''; };
+  }, [routeKey]);
   return (
     <MapView
       ref={mapRef}
@@ -239,22 +261,7 @@ export default function CollectorMapLayer({
           <View style={styles.truckIconContainer}><MaterialCommunityIcons name="navigation" size={22} color="#FFF" /></View>
         </Marker>
       )}
-      {appState === 'request_received' && availableJobs.map(job => (
-        <StopMarker
-          key={job.id}
-          job={job}
-          selected={activeJob?.id === job.id}
-          index={activeQueue.findIndex(item => item.id === job.id) + 1}
-          onPress={() => {
-            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            onMarkerPress(job);
-          }}
-        />
-      ))}
-      {(appState === 'navigating' || appState === 'driving' || arrived) &&
-        activeQueue.map((job, index) => (
-          <StopMarker key={job.id} job={job} index={completedStops + index + 1} current={activeJob?.id === job.id} />
-        ))}
+      {markers}
       {(appState === 'navigating' || appState === 'driving' || appState === 'arrived') && located && activeJob && algorithmMode === 'green' && routeStops.length > 0 && (
         <GreenRoutePolyline
           key={'green-' + activeJob.id}
@@ -301,7 +308,9 @@ export default function CollectorMapLayer({
                   energyScore: 0,
                   mode: 'standard',
                 } as RouteMetrics);
-              }).catch(onRouteError);
+              }).catch(error => {
+                if (latestKey.current === routeKey) onRouteError(error);
+              });
             }
           }}
           onError={onRouteError}

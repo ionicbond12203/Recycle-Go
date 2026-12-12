@@ -44,17 +44,24 @@ export function useCollectorJobs({
     return () => { live = false; };
   }, [collectorId, currentId, setActiveJob]);
 
+  const resolving = useRef(new Set<string>());
   const resolveAddressForJob = useCallback(async (job: Job) => {
+    const key = [job.id, job.latitude, job.longitude].join(':');
+    if (resolving.current.has(key)) return;
+    resolving.current.add(key);
     try {
       const [item] = await Location.reverseGeocodeAsync({ latitude: job.latitude, longitude: job.longitude });
       if (!item) return;
       const address = [item.street, item.name, item.city].filter(Boolean).join(', ') || 'Unknown Location';
-      const update = (entry: Job) => entry.id === job.id ? { ...entry, address } : entry;
+      const update = (entry: Job) => entry.id === job.id && entry.latitude === job.latitude &&
+        entry.longitude === job.longitude && entry.address !== address ? { ...entry, address } : entry;
       setAvailableJobs(jobs => jobs.map(update));
       setActiveJob(current => current && update(current));
       setActiveQueue(queue => queue.some(updateJob => updateJob.id === job.id) ? queue.map(update) : queue);
     } catch (error) {
       console.warn('Address unavailable', error);
+    } finally {
+      resolving.current.delete(key);
     }
   }, [setActiveJob, setActiveQueue, setAvailableJobs]);
 

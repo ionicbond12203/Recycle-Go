@@ -115,7 +115,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
    */
   const [appState, setAppState] = useState<CollectorAppState>('idle');
 
-  /** Current map viewport region. Updates on user interaction or location changes. */
+  /** Initial viewport and search zoom. The live driver fix is tracked separately. */
   const [region, setRegion] = useState({
     latitude: 3.1390,
     longitude: 101.6869,
@@ -381,21 +381,20 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     if (delta > 180) delta -= 360;
     if (delta < -180) delta += 360;
     smoothedHeadingRef.current = (smoothedHeadingRef.current + delta * 0.25 + 360) % 360;
-    setHeading(smoothedHeadingRef.current);
+    if (delta) setHeading(smoothedHeadingRef.current);
     return smoothedHeadingRef.current;
   };
 
   const setStableRouteOrigin = (coordinate: Coordinate) => {
     routeOriginRef.current = coordinate;
     lastRouteRefreshRef.current = Date.now();
-    setRouteOrigin(coordinate);
+    setRouteOrigin(prev => prev.latitude === coordinate.latitude && prev.longitude === coordinate.longitude ? prev : coordinate);
   };
 
   const maybeUpdateDriverMarker = (coordinate: Coordinate, now: number) => {
     if (now - lastDriverMarkerUpdateRef.current < DRIVER_MARKER_UPDATE_INTERVAL_MS) return;
     lastDriverMarkerUpdateRef.current = now;
     setDriverLocation(coordinate);
-    setRegion((prev: typeof region) => ({ ...prev, ...coordinate }));
   };
 
   const maybeRefreshRouteOrigin = (coordinate: Coordinate, now: number) => {
@@ -455,7 +454,9 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       if (first || latitude !== driverLocation.latitude || longitude !== driverLocation.longitude) {
         maybeUpdateDriverMarker(coordinate, now);
       }
-      if (resumed) lastSupabaseSyncRef.current = 0;
+      if (resumed && (moved || now - lastSupabaseSyncRef.current >= SUPABASE_SYNC_INTERVAL_MS)) {
+        lastSupabaseSyncRef.current = 0;
+      }
       maybeSyncCollectorLocation(coordinate, now);
       if (appState !== 'driving') return;
       arrival.record(fix);
@@ -554,7 +555,6 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
 
       // Final sync before searching to ensure database is up to date
       await withPickupTimeout(updateSupabaseLocation(freshRegion.latitude, freshRegion.longitude));
-      console.log("Pre-search location synced to Supabase");
     } catch (e) {
       console.log("Location Error:", e);
       routeCalculationInFlightRef.current = false;
@@ -1171,7 +1171,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
             </TouchableOpacity>
             <TouchableOpacity accessibilityLabel={copy('center')} style={[styles.floatingCircleBtn, { backgroundColor: colors.card }]} onPress={() => {
               if (map) {
-                map.animateToRegion(region, 500);
+                map.animateToRegion({ ...region, ...latestDriverLocationRef.current }, 500);
               }
             }}>
               <Ionicons name="navigate" size={24} color={colors.text} />
@@ -1454,7 +1454,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         }}
         onTrack={() => {
           setIsEcoBotOpen(false);
-          if (map) map.animateToRegion(region, 500);
+          if (map) map.animateToRegion({ ...region, ...latestDriverLocationRef.current }, 500);
         }}
         onOptimizeRoute={(mode) => {
           setIsEcoBotOpen(false);
