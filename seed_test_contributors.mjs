@@ -11,7 +11,11 @@ import 'dotenv/config';
  *   node seed_test_contributors.mjs scenario_b     (15 points - Ayer Keroh flat)
  *   node seed_test_contributors.mjs scenario_c     (5 points - Bukit Antarabangsa hills)
  *   node seed_test_contributors.mjs scenario_d     (15 points - Bukit Antarabangsa hills)
- *   node seed_test_contributors.mjs cleanup        (remove all test data)
+ *   node seed_test_contributors.mjs cleanup        (remove only test data)
+ *
+ * On a project with pickup RLS enabled, append --sql to print a transaction
+ * for review in the project's SQL editor. This makes no network requests.
+ * Never put a service-role key in an Expo environment variable.
  * 
  * All test contributors use UUIDs prefixed with "00000000-0000-4000-8000-" so cleanup
  * removes only test rows (plus legacy "test_algo_" rows from older versions).
@@ -20,7 +24,8 @@ import 'dotenv/config';
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY;
 
-if (!SUPABASE_URL || !SUPABASE_KEY) {
+const sqlOnly = process.argv.includes('--sql');
+if (!sqlOnly && (!SUPABASE_URL || !SUPABASE_KEY)) {
     throw new Error('Missing Supabase config. Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY in .env.');
 }
 
@@ -115,9 +120,7 @@ async function supabaseRequest(method, table, data = null, query = '') {
 // ============================================================
 // Seed Contributors
 // ============================================================
-async function seedContributors(points) {
-    console.log(`\nSeeding ${points.length} test contributors...\n`);
-
+function buildTestRows(points) {
     const contributors = points.map(p => ({
         id: p.id,
         latitude: p.latitude,
@@ -125,10 +128,6 @@ async function seedContributors(points) {
         status: 'active',           // Must be 'active' so Collector can find them
         collector_id: null,
     }));
-
-    // Upsert contributors
-    await supabaseRequest('POST', 'contributors', contributors, '?on_conflict=id');
-    console.log(`[OK] Inserted ${contributors.length} contributors into 'contributors' table`);
 
     // Also insert dummy scanned_items so waste types show up
     const materials = ['Plastic', 'Paper', 'Metal', 'Glass', 'E-Waste'];
@@ -150,6 +149,13 @@ async function seedContributors(points) {
         }
     }
 
+    return { contributors, scannedItems };
+}
+
+async function seedContributors(points) {
+    const { contributors, scannedItems } = buildTestRows(points);
+    await supabaseRequest('POST', 'contributors', contributors, '?on_conflict=id');
+    console.log(`[OK] Inserted ${contributors.length} contributors into 'contributors' table`);
     await supabaseRequest('POST', 'scanned_items', scannedItems);
     console.log(`[OK] Inserted ${scannedItems.length} scanned_items for waste type display`);
 
@@ -201,57 +207,98 @@ async function cleanup() {
 // ============================================================
 const command = process.argv[2] || 'scenario_a';
 
-console.log('=============================================');
-console.log('  Algorithm Test Data Seeder');
-console.log(`  Command: ${command}`);
-console.log('=============================================');
+function printTestSql(command) {
+    const scenarios = new Map([
+        ['scenario_a', SCENARIO_A], ['scenario_b', SCENARIO_B],
+        ['scenario_c', SCENARIO_C], ['scenario_d', SCENARIO_D],
+    ]);
+    if (command === 'cleanup') {
+        console.log(`-- Review before running. Only remove unassigned test points and unlinked items.
+begin;
+with removed as (
+    delete from public.contributors
+    where (starts_with(id, '${TEST_PREFIX}') or starts_with(id, '${LEGACY_TEST_PREFIX}'))
+      and status = 'active' and collector_id is null
+    returning id
+)
+delete from public.scanned_items where contributor_id in (select id from removed)
+    and transaction_id is null;
+commit;`);
+        return;
+    }
+    if (!scenarios.has(command)) throw new Error('Unknown test scenario');
+    const { contributors, scannedItems } = buildTestRows(scenarios.get(command));
+    const json = rows => "'" + JSON.stringify(rows).replaceAll("'", "''") + "'::jsonb";
+    console.log(`-- Only seed missing points. Never replace an assignment or duplicate its items.
+begin;
+with added as (
+    insert into public.contributors (id, latitude, longitude, status, collector_id)
+    select id, latitude, longitude, status, collector_id
+    from jsonb_populate_recordset(null::public.contributors, ${json(contributors)})
+    on conflict (id) do nothing returning id
+)
+insert into public.scanned_items (contributor_id, name, material, points, image_uri, co2_saved)
+select contributor_id, name, material, points, image_uri, co2_saved
+from jsonb_populate_recordset(null::public.scanned_items, ${json(scannedItems)})
+where contributor_id in (select id from added);
+commit;`);
+}
 
-switch (command) {
-    case 'scenario_a':
-        await seedContributors(SCENARIO_A);
-        console.log('Now open your Collector app and press "Search".');
-        console.log('You should see 5 contributors near Ayer Keroh.');
-        console.log('Add all 5 to queue, then press "Start Route".');
-        console.log('Switch between Standard/Green mode and note the console logs.');
-        console.log('\n[ALGO-BENCHMARK] logs will appear in Metro/Logcat.\n');
-        break;
+if (sqlOnly) {
+    printTestSql(command);
+} else {
+    console.log('=============================================');
+    console.log('  Algorithm Test Data Seeder');
+    console.log(`  Command: ${command}`);
+    console.log('=============================================');
 
-    case 'scenario_b':
-        await seedContributors(SCENARIO_B);
-        console.log('Now open your Collector app and press "Search".');
-        console.log('You should see 15 contributors near Ayer Keroh.');
-        console.log('Add all 15 to queue, then press "Start Route".');
-        console.log('Switch between Standard/Green mode and note the console logs.');
-        console.log('\n[ALGO-BENCHMARK] logs will appear in Metro/Logcat.\n');
-        break;
+    switch (command) {
+        case 'scenario_a':
+            await seedContributors(SCENARIO_A);
+            console.log('Now open your Collector app and press "Search".');
+            console.log('You should see 5 contributors near Ayer Keroh.');
+            console.log('Add all 5 to queue, then press "Start Route".');
+            console.log('Switch between Standard/Green mode and note the console logs.');
+            console.log('\n[ALGO-BENCHMARK] logs will appear in Metro/Logcat.\n');
+            break;
 
-    case 'scenario_c':
-        await seedContributors(SCENARIO_C);
-        console.log('Now open your Collector app (GPS spoofed near Bukit Antarabangsa) and press "Search".');
-        console.log('You should see 5 contributors on the hill.');
-        console.log('Add all 5 to queue, then press "Start Route".');
-        console.log('Switch between Standard/Green mode to see real terrain path optimization.');
-        console.log('\n[ALGO-BENCHMARK] logs will appear in Metro/Logcat.\n');
-        break;
+        case 'scenario_b':
+            await seedContributors(SCENARIO_B);
+            console.log('Now open your Collector app and press "Search".');
+            console.log('You should see 15 contributors near Ayer Keroh.');
+            console.log('Add all 15 to queue, then press "Start Route".');
+            console.log('Switch between Standard/Green mode and note the console logs.');
+            console.log('\n[ALGO-BENCHMARK] logs will appear in Metro/Logcat.\n');
+            break;
 
-    case 'scenario_d':
-        await seedContributors(SCENARIO_D);
-        console.log('Now open your Collector app (GPS spoofed near Bukit Antarabangsa) and press "Search".');
-        console.log('You should see 15 contributors spread across Bukit Antarabangsa hills.');
-        console.log('Add all 15 to queue, then press "Start Route".');
-        console.log('Switch between Standard/Green mode to see high density terrain path optimization.');
-        console.log('\n[ALGO-BENCHMARK] logs will appear in Metro/Logcat.\n');
-        break;
+        case 'scenario_c':
+            await seedContributors(SCENARIO_C);
+            console.log('Now open your Collector app (GPS spoofed near Bukit Antarabangsa) and press "Search".');
+            console.log('You should see 5 contributors on the hill.');
+            console.log('Add all 5 to queue, then press "Start Route".');
+            console.log('Switch between Standard/Green mode to see real terrain path optimization.');
+            console.log('\n[ALGO-BENCHMARK] logs will appear in Metro/Logcat.\n');
+            break;
 
-    case 'cleanup':
-        await cleanup();
-        break;
+        case 'scenario_d':
+            await seedContributors(SCENARIO_D);
+            console.log('Now open your Collector app (GPS spoofed near Bukit Antarabangsa) and press "Search".');
+            console.log('You should see 15 contributors spread across Bukit Antarabangsa hills.');
+            console.log('Add all 15 to queue, then press "Start Route".');
+            console.log('Switch between Standard/Green mode to see high density terrain path optimization.');
+            console.log('\n[ALGO-BENCHMARK] logs will appear in Metro/Logcat.\n');
+            break;
 
-    default:
-        console.log('Usage:');
-        console.log('  node seed_test_contributors.mjs scenario_a   (5 points - Ayer Keroh flat)');
-        console.log('  node seed_test_contributors.mjs scenario_b   (15 points - Ayer Keroh flat)');
-        console.log('  node seed_test_contributors.mjs scenario_c   (5 points - Bukit Antarabangsa hills)');
-        console.log('  node seed_test_contributors.mjs scenario_d   (15 points - Bukit Antarabangsa hills)');
-        console.log('  node seed_test_contributors.mjs cleanup      (DELETE ALL rows in both tables)');
+        case 'cleanup':
+            await cleanup();
+            break;
+
+        default:
+            console.log('Usage:');
+            console.log('  node seed_test_contributors.mjs scenario_a   (5 points - Ayer Keroh flat)');
+            console.log('  node seed_test_contributors.mjs scenario_b   (15 points - Ayer Keroh flat)');
+            console.log('  node seed_test_contributors.mjs scenario_c   (5 points - Bukit Antarabangsa hills)');
+            console.log('  node seed_test_contributors.mjs scenario_d   (15 points - Bukit Antarabangsa hills)');
+            console.log('  node seed_test_contributors.mjs cleanup      (remove test rows only)');
+    }
 }
