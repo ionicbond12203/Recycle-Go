@@ -1,3 +1,4 @@
+import { collectorStyles as ui } from './collectorStyles';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet,
   Text, TextInput, TouchableOpacity, View } from 'react-native';
@@ -51,7 +52,7 @@ export default function WeightVerificationModal({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={canClose ? onClose : Keyboard.dismiss}>
       <KeyboardAvoidingView style={[s.overlay, { paddingTop: insets.top + 8 }]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={[s.sheet, { backgroundColor: colors.card, paddingBottom: insets.bottom + 12 }]}>
@@ -64,12 +65,12 @@ export default function WeightVerificationModal({
               </TouchableOpacity>
             )}
           </View>
-          <ScrollView keyboardShouldPersistTaps="handled" style={s.scroll} contentContainerStyle={s.body}>
+          <ScrollView keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" style={s.scroll} contentContainerStyle={s.body}>
             <View>
               <Text style={[s.identity, { color: colors.primary }]} numberOfLines={2}>
                 {t('collector.stopLabel')} {progress.current} / {progress.total}  ·  {name}
               </Text>
-              <Text style={[s.address, { color: colors.textSecondary }]} numberOfLines={2}>{pickupAddress(job)}</Text>
+              <Text style={[s.address, { color: colors.textSecondary }]} selectable>{pickupAddress(job)}</Text>
             </View>
             <View>
               <Text style={[s.caption, { color: colors.textSecondary }]}>
@@ -139,9 +140,8 @@ const s = StyleSheet.create({
   right: { borderLeftWidth: 1 },
   caption: { fontSize: 13, fontWeight: '500' },
   value: { fontSize: 19, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  notice: { flexDirection: 'row', gap: 7, alignItems: 'flex-start' },
+  notice: ui.notice,
   explain: { flex: 1, fontSize: 14, lineHeight: 19 },
-  primary: { flexDirection: 'row', gap: 10, justifyContent: 'center', alignItems: 'center', minHeight: 52,
-    padding: 12, marginTop: 3, borderRadius: 16 },
-  label: { flexShrink: 1, fontWeight: '700', fontSize: 16, textAlign: 'center' },
+  primary: { ...ui.action, marginTop: 3 },
+  label: ui.label,
 });

@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import React from 'react';
-import { Text, TouchableOpacity, View, type PanResponderInstance } from 'react-native';
+import { ScrollView, Text, TouchableOpacity, View, type PanResponderInstance } from 'react-native';
 import type { ThemeColors } from '../../constants/Colors';
 import type { Job } from '../../types';
 import type { AlgorithmMode } from '../../types/collector';
@@ -80,68 +80,70 @@ export default function CollectorRequestPopup({
       styles.requestCard,
       {
         bottom,
-        backgroundColor: isDark ? 'rgba(30, 32, 30, 0.98)' : 'rgba(255, 255, 255, 0.98)',
+        backgroundColor: colors.card,
         borderColor: colors.border
       }
     ]}>
-      <View style={styles.requestHeader}>
-        <TouchableOpacity onPress={onShowDetail}>
-          <UserAvatar
-            uri={activeJob.contributorAvatar}
-            name={activeJob.contributorName}
-            style={[styles.requestAvatar, { borderColor: isDark ? '#10B981' : '#F1F5F9' }]}
-          />
-        </TouchableOpacity>
-        <View style={{ flex: 1, marginLeft: 16 }}>
-          <Text style={[styles.requestAddress, { color: colors.text }]} numberOfLines={1}>{activeJob.address || "Unknown Location"}</Text>
-          <Text style={[styles.requestDistance, { color: colors.textSecondary }]}>
-            {routeInfo ? `${(routeInfo.distance).toFixed(2)} km • ${(routeInfo.duration).toFixed(0)} min` : `${activeJob.distanceLabel}`}
-          </Text>
-        </View>
-        <View style={[styles.queueBadge, { backgroundColor: isDark ? 'rgba(16,185,129,0.2)' : '#F0FDF4' }]}>
-          <Text style={[styles.queueText, { color: colors.primary }]}>{toOrdinal(stopNumber)} Stop</Text>
-        </View>
-      </View>
-
-      <View
-        style={[styles.algoTogglePill, { backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#F8FAFC' }]}
-        onLayout={(event) => {
-          const nextWidth = event.nativeEvent.layout.width;
-          if (nextWidth === algoToggleWidthRef.current) return;
-          algoToggleWidthRef.current = nextWidth;
-          setAlgoToggleWidth(nextWidth);
-          setAlgoThumbX(algorithmModeRef.current === 'green' ? Math.max(0, (nextWidth - 8) / 2) : 0);
-        }}
-        {...algorithmModeSwipeResponder.panHandlers}
-      >
-        <View
-          pointerEvents="none"
-          style={[
-            styles.algoSelectionThumb,
-            {
-              width: Math.max(0, (algoToggleWidth - 8) / 2),
-              backgroundColor: isDark ? '#333' : '#FFF',
-              transform: [{ translateX: algoThumbX }],
-            }
-          ]}
-        />
-        <TouchableOpacity
-          style={styles.algoOption}
-          onPress={() => selectAlgorithmMode('standard')}
-        >
-          <Text style={[styles.algoText, { color: algorithmMode === 'standard' ? colors.primary : colors.textSecondary }]}>Standard</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.algoOption}
-          onPress={() => selectAlgorithmMode('green')}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            <MaterialCommunityIcons name="leaf" size={16} color={algorithmMode === 'green' ? colors.primary : colors.textSecondary} />
-            <Text style={[styles.algoText, { color: algorithmMode === 'green' ? colors.primary : colors.textSecondary }]}>Green (Eco)</Text>
+      <ScrollView style={{ flexGrow: 0 }}>
+        <View style={styles.requestHeader}>
+          <TouchableOpacity onPress={onShowDetail}>
+            <UserAvatar
+              uri={activeJob.contributorAvatar}
+              name={activeJob.contributorName}
+              style={[styles.requestAvatar, { borderColor: isDark ? '#10B981' : '#F1F5F9' }]}
+            />
+          </TouchableOpacity>
+          <View style={{ flex: 1, marginLeft: 16 }}>
+            <Text style={[styles.requestAddress, { color: colors.text }]} numberOfLines={2}>{activeJob.address || "Unknown Location"}</Text>
+            <Text style={[styles.requestDistance, { color: colors.textSecondary }]}>
+              {routeInfo ? `${(routeInfo.distance).toFixed(2)} km • ${(routeInfo.duration).toFixed(0)} min` : `${activeJob.distanceLabel}`}
+            </Text>
           </View>
-        </TouchableOpacity>
-      </View>
+          <View style={[styles.queueBadge, { backgroundColor: isDark ? 'rgba(16,185,129,0.2)' : '#F0FDF4' }]}>
+            <Text style={[styles.queueText, { color: colors.primary }]}>{toOrdinal(stopNumber)} Stop</Text>
+          </View>
+        </View>
 
+        <View
+          style={[styles.algoTogglePill, { backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#F8FAFC' }]}
+          onLayout={(event) => {
+            const nextWidth = event.nativeEvent.layout.width;
+            if (nextWidth === algoToggleWidthRef.current) return;
+            algoToggleWidthRef.current = nextWidth;
+            setAlgoToggleWidth(nextWidth);
+            setAlgoThumbX(algorithmModeRef.current === 'green' ? Math.max(0, (nextWidth - 8) / 2) : 0);
+          }}
+          {...algorithmModeSwipeResponder.panHandlers}
+        >
+          <View
+            pointerEvents="none"
+            style={[
+              styles.algoSelectionThumb,
+              {
+                width: Math.max(0, (algoToggleWidth - 8) / 2),
+                backgroundColor: isDark ? '#333' : '#FFF',
+                transform: [{ translateX: algoThumbX }],
+              }
+            ]}
+          />
+          <TouchableOpacity
+            style={styles.algoOption}
+            onPress={() => selectAlgorithmMode('standard')}
+          >
+            <Text style={[styles.algoText, { color: algorithmMode === 'standard' ? colors.primary : colors.textSecondary }]}>Standard</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.algoOption}
+            onPress={() => selectAlgorithmMode('green')}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <MaterialCommunityIcons name="leaf" size={16} color={algorithmMode === 'green' ? colors.primary : colors.textSecondary} />
+              <Text style={[styles.algoText, { color: algorithmMode === 'green' ? colors.primary : colors.textSecondary }]}>Green (Eco)</Text>
+            </View>
+          </TouchableOpacity>
+        </View>
+
+      </ScrollView>
       <View style={styles.requestButtons}>
         <TouchableOpacity
           style={[
@@ -158,12 +160,12 @@ export default function CollectorRequestPopup({
         </TouchableOpacity>
 
         <TouchableOpacity style={[styles.acceptButton, { backgroundColor: colors.primary }]} onPress={onStartRoute}>
-          <Text style={styles.buttonText}>
+          <Text style={[styles.buttonText, { color: colors.textInverse }]}>
             {routeStopCount > 0 ? `Navigate All (${routeStopCount})` : t('actions.accept')}
           </Text>
         </TouchableOpacity>
       </View>
-      <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 22, marginTop: 15 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: 14, marginTop: 16 }}>
         {onShowList && (
           <TouchableOpacity onPress={onShowList} hitSlop={8}>
             <Text style={footerLinkStyle}>LIST</Text>

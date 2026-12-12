@@ -1166,22 +1166,22 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       <View style={[styles.topRightButtons, guiding ? { bottom: insets.bottom + 240, right: 14 } : { top: 60 + insets.top }]}>
         {appState !== 'driving' && (
           <>
-            <TouchableOpacity style={styles.floatingCircleBtn} onPress={handleMapTypeToggle}>
-              <Ionicons name="layers" size={24} color="#333" />
+            <TouchableOpacity style={[styles.floatingCircleBtn, { backgroundColor: colors.card }]} onPress={handleMapTypeToggle}>
+              <Ionicons name="layers" size={24} color={colors.text} />
             </TouchableOpacity>
-            <TouchableOpacity style={styles.floatingCircleBtn} onPress={() => {
+            <TouchableOpacity style={[styles.floatingCircleBtn, { backgroundColor: colors.card }]} onPress={() => {
               if (map) {
                 map.animateToRegion(region, 500);
               }
             }}>
-              <Ionicons name="navigate" size={24} color="#333" />
+              <Ionicons name="navigate" size={24} color={colors.text} />
             </TouchableOpacity>
           </>
         )}
 
         {!guiding && (appState === 'driving' || appState === 'arrived') && !hasPendingWeightConfirmation && (
-          <TouchableOpacity accessibilityLabel="Route overview" style={styles.floatingCircleBtn} onPress={() => setOverviewOpen(true)}>
-            <Ionicons name="list" size={26} color="#333" />
+          <TouchableOpacity accessibilityLabel="Route overview" style={[styles.floatingCircleBtn, { backgroundColor: colors.card }]} onPress={() => setOverviewOpen(true)}>
+            <Ionicons name="list" size={26} color={colors.text} />
           </TouchableOpacity>
         )}
         {/* EcoBot / AI Trigger Button */}
@@ -1202,7 +1202,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
 
           <TouchableOpacity
             accessibilityLabel="EcoBot"
-            style={[styles.floatingCircleBtn, guiding && { width: 50, height: 50, backgroundColor: '#0D1B2B' }]}
+            style={[styles.floatingCircleBtn, { backgroundColor: colors.card }, guiding && { width: 50, height: 50, backgroundColor: '#0D1B2B' }]}
             onPress={() => {
               setShowSafetyTooltip(false);
               setInitialEcoBotMsg(undefined);
@@ -1214,7 +1214,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         </View>
       </View>
       {(!ready || assignmentUncertain) && (
-        <View style={styles.idleOverlay} pointerEvents="box-none">
+        <View style={[styles.idleOverlay, { paddingBottom: insets.bottom + 104 }]} pointerEvents="box-none">
           <TouchableOpacity
             disabled={!failed && !assignmentUncertain}
             style={[styles.searchButtonGradient, { backgroundColor: colors.primary }]}
@@ -1223,23 +1223,23 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
               retryRestore();
             }}
           >
-            <Text style={styles.searchButtonText}>
+            <Text style={[styles.searchButtonText, { color: colors.textInverse }]}>
               {assignmentUncertain ? 'Retry checking assignment' : outsideRadius ? 'Pickup beyond 10 km · Retry' : failed ? 'Retry restoring pickups' : 'Checking pickups…'}
             </Text>
           </TouchableOpacity>
         </View>
       )}
       {ready && !assignmentUncertain && appState === 'idle' && (
-        <View style={styles.idleOverlay} pointerEvents="box-none">
+        <View style={[styles.idleOverlay, { paddingBottom: insets.bottom + 104 }]} pointerEvents="box-none">
           <TouchableOpacity onPress={handleSearchNow} activeOpacity={0.8}>
             <LinearGradient
-              colors={isDark ? ['#00ff88', '#008f44'] : ['#10b981', '#064e3b']}
+              colors={isDark ? ['#81E6AE', '#66BB6A'] : ['#087956', '#064E3B']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 0 }}
               style={styles.searchButtonGradient}
             >
-              <Ionicons name="search" size={20} color="#fff" style={{ marginRight: 8 }} />
-              <Text style={styles.searchButtonText}>{t('collector.searchNow') || 'Find Jobs'}</Text>
+              <Ionicons name="search" size={20} color={colors.textInverse} style={{ marginRight: 8 }} />
+              <Text style={[styles.searchButtonText, { color: colors.textInverse }]}>{t('collector.searchNow') || 'Find Jobs'}</Text>
             </LinearGradient>
           </TouchableOpacity>
         </View>
@@ -1284,7 +1284,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
             gap: 10,
             padding: 10,
             borderRadius: 20,
-            backgroundColor: isDark ? 'rgba(30, 32, 30, 0.98)' : 'rgba(255, 255, 255, 0.98)',
+            backgroundColor: colors.card,
             borderWidth: 1,
             borderColor: colors.border,
           }}
@@ -1300,7 +1300,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
               onPress={handleStartRoute}
               style={{ flex: 1.4, paddingVertical: 14, borderRadius: 14, alignItems: 'center', backgroundColor: colors.primary }}
             >
-              <Text style={{ color: '#fff', fontWeight: '800' }}>Navigate All ({activeQueue.length})</Text>
+              <Text style={{ color: colors.textInverse, fontWeight: '800', textAlign: 'center' }}>Navigate All ({activeQueue.length})</Text>
             </TouchableOpacity>
           )}
           <TouchableOpacity onPress={handleEndSearch} style={{ paddingVertical: 14, paddingHorizontal: 12, justifyContent: 'center' }}>

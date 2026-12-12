@@ -1,3 +1,4 @@
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import React from 'react';
 import { FlatList, Modal, Pressable, Text, TouchableOpacity, View } from 'react-native';
@@ -31,6 +32,7 @@ export default function ContributorListModal({
   onToggleQueue,
   onAddAll,
 }: ContributorListModalProps) {
+  const insets = useSafeAreaInsets();
   const [expanded, setExpanded] = React.useState(false);
   const queuedIds = new Set(activeQueue.map((job) => job.id));
   const unqueuedCount = availableJobs.filter((job) => !queuedIds.has(job.id)).length;
@@ -45,7 +47,7 @@ export default function ContributorListModal({
       <View style={styles.contributorModalOverlay}>
         {/* Tapping the visible map area closes the list; results stay on the map. */}
         <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Close list and view map" />
-        <View style={[styles.contributorModalContent, { maxHeight: expanded ? '88%' : '55%', backgroundColor: isDark ? '#1E1E1E' : '#FFF' }]}>
+        <View style={[styles.contributorModalContent, { maxHeight: expanded ? '88%' : '55%', backgroundColor: colors.card, paddingBottom: insets.bottom }]}>
           <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(value => !value)} style={[styles.contributorModalHeader, { paddingRight: 58 }]}>
             <Ionicons style={{ alignSelf: 'center' }} name={expanded ? 'chevron-down' : 'chevron-up'} color={colors.textSecondary} size={18} />
             <Text style={[styles.contributorModalTitle, { color: colors.text }]}>Available Contributors</Text>
@@ -85,7 +87,7 @@ export default function ContributorListModal({
                       <Text style={[styles.contributorName, { color: colors.text }]} numberOfLines={1}>
                         {item.contributorName}
                       </Text>
-                      <Text style={[styles.contributorAddress, { color: colors.textSecondary }]} numberOfLines={1}>
+                      <Text style={[styles.contributorAddress, { color: colors.textSecondary }]} numberOfLines={2}>
                         {item.address}
                       </Text>
                       <View style={styles.contributorTags}>
@@ -122,7 +124,7 @@ export default function ContributorListModal({
                 style={{ flex: 2, paddingVertical: 14, borderRadius: 14, alignItems: 'center',
                   borderWidth: 1, borderColor: colors.primary, backgroundColor: queuedIds.size ? colors.card : colors.primary }}
               >
-                <Text style={{ color: queuedIds.size ? colors.primary : '#fff', fontWeight: '800', fontSize: 15 }}>
+                <Text style={{ color: queuedIds.size ? colors.primary : colors.textInverse, textAlign: 'center', fontWeight: '800', fontSize: 15 }}>
                   Add all to route ({unqueuedCount})
                 </Text>
               </TouchableOpacity>
@@ -130,7 +132,7 @@ export default function ContributorListModal({
             {queuedIds.size > 0 && (
               <TouchableOpacity onPress={onDone}
                 style={{ flex: 1, paddingVertical: 14, borderRadius: 14, alignItems: 'center', backgroundColor: colors.primary }}>
-                <Text style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>Done</Text>
+                <Text style={{ color: colors.textInverse, textAlign: 'center', fontWeight: '800', fontSize: 15 }}>Done</Text>
               </TouchableOpacity>
             )}
           </View>

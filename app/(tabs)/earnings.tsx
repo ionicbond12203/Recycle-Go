@@ -1,9 +1,10 @@
+import { collectorStyles as ui } from '../../components/collector/collectorStyles';
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import LinearGradient from "react-native-linear-gradient";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { GameMechanics } from "../../constants/GameMechanics";
 import { useAuth } from "../../contexts/AuthContext";
 import { useTheme } from "../../contexts/ThemeContext";
@@ -13,50 +14,20 @@ import { Transaction } from "../../types";
 export default function EarningsScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const { isDark } = useTheme();
+  const { colors, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
   const [totalWeight, setTotalWeight] = useState(0);
   const [history, setHistory] = useState<Transaction[]>([]);
   const [showAllHistory, setShowAllHistory] = useState(false);
 
-  // Theme Configuration
-  const THEME = {
-    light: {
-      background: "#F8FAFC",
-      headerBg: "#FFFFFF",
-      textPrimary: "#0F172A",
-      textSecondary: "#64748B",
-      cardGradient: ['#10b981', '#064e3b'], // Emerald
-      cardText: "#FFFFFF",
-      cardLabel: "rgba(255, 255, 255, 0.7)",
-      withdrawBg: "#FFFFFF",
-      withdrawText: "#064e3b",
-      accent: "#10b981",
-      cardBg: "#FFFFFF",
-      border: "#E2E8F0",
-      iconBg: "#DEF7EC",
-      glowColor: "#10b981",
-      glowOpacity: 0.1
-    },
-    dark: {
-      background: "#121212", // Deep Charcoal
-      headerBg: "#121212",
-      textPrimary: "#FFFFFF",
-      textSecondary: "rgba(255, 255, 255, 0.5)",
-      cardGradient: ['#00ff88', '#008f44'], // Neon
-      cardText: "#000000",
-      cardLabel: "rgba(0, 0, 0, 0.6)",
-      withdrawBg: "#FFFFFF",
-      withdrawText: "#000000",
-      accent: "#4ade80",
-      cardBg: "#1E1E1E",
-      border: "rgba(255, 255, 255, 0.05)",
-      iconBg: "rgba(74, 222, 128, 0.1)",
-      glowColor: "#4ade80",
-      glowOpacity: 0.3
-    }
+  const currentTheme = {
+    background: colors.backgroundSecondary, headerBg: colors.card, cardBg: colors.card,
+    textPrimary: colors.text, textSecondary: colors.textSecondary, border: colors.border,
+    accent: colors.primary, iconBg: colors.badgeBackground,
+    cardGradient: isDark ? ['#81E6AE', '#66BB6A'] : ['#087956', '#064E3B'],
+    cardText: colors.textInverse, cardLabel: colors.textInverse,
+    glowColor: colors.primary, glowOpacity: 0.12,
   };
-
-  const currentTheme = isDark ? THEME.dark : THEME.light;
 
   React.useEffect(() => {
     if (!user) return;
@@ -141,12 +112,12 @@ export default function EarningsScreen() {
     <SafeAreaView style={[styles.container, { backgroundColor: currentTheme.background }]} edges={['top']}>
       <View style={[styles.header, { backgroundColor: currentTheme.headerBg, borderBottomColor: isDark ? 'rgba(255,255,255,0.05)' : 'transparent' }]}>
         <Text style={[styles.headerTitle, { color: currentTheme.textPrimary }]}>IMPACT DASHBOARD</Text>
-        <TouchableOpacity style={[styles.historyBtn, { backgroundColor: isDark ? '#1E1E1E' : '#F1F5F9' }]}>
+        <View style={[styles.historyBtn, { backgroundColor: isDark ? '#1E1E1E' : '#F1F5F9' }]}>
           <MaterialCommunityIcons name="leaf-circle" size={24} color={currentTheme.accent} />
-        </TouchableOpacity>
+        </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 104 }]} showsVerticalScrollIndicator={false}>
         {/* Impact Gradient Card */}
         <LinearGradient
           colors={currentTheme.cardGradient}
@@ -158,8 +129,8 @@ export default function EarningsScreen() {
             <View style={styles.balanceSection}>
               <Text style={[styles.cardLabel, { color: currentTheme.cardLabel }]}>LIFETIME ENVIRONMENTAL IMPACT</Text>
               <View style={styles.balanceRow}>
-                <Text style={[styles.balanceAmount, { color: currentTheme.cardText }]}>{(totalWeight * GameMechanics.POINTS.CO2_PER_KG).toFixed(1)}</Text>
-                <Text style={[styles.currencySymbol, { color: isDark ? 'rgba(0,0,0,0.7)' : 'rgba(255,255,255,0.9)', fontSize: 24, marginLeft: 8 }]}>KG CO2</Text>
+                <Text adjustsFontSizeToFit numberOfLines={1} style={[styles.balanceAmount, { color: currentTheme.cardText }]}>{(totalWeight * GameMechanics.POINTS.CO2_PER_KG).toFixed(1)}</Text>
+                <Text style={[styles.currencySymbol, { color: isDark ? 'rgba(0,0,0,0.7)' : 'rgba(255,255,255,0.9)', fontSize: 18 }]}>KG CO2</Text>
               </View>
               <Text style={[styles.cardLabel, { color: currentTheme.cardLabel, marginTop: 4 }]}>SAVED FROM ATMOSPHERE</Text>
             </View>
@@ -187,9 +158,9 @@ export default function EarningsScreen() {
         <View style={styles.activitySection}>
           <View style={styles.sectionHeader}>
             <Text style={[styles.sectionTitle, { color: currentTheme.textPrimary }]}>Collection History</Text>
-            <TouchableOpacity onPress={() => setShowAllHistory(prev => !prev)}>
+            {history.length > 5 && <TouchableOpacity hitSlop={8} onPress={() => setShowAllHistory(prev => !prev)}>
               <Text style={[styles.viewAllText, { color: currentTheme.accent }]}>{showAllHistory ? 'Show Less' : 'View All'}</Text>
-            </TouchableOpacity>
+            </TouchableOpacity>}
           </View>
 
           {history.length === 0 ? (
@@ -257,6 +228,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   headerTitle: {
+    ...ui.title, marginRight: 8,
     fontSize: 20,
     fontWeight: '800',
     letterSpacing: 0.5,
@@ -270,13 +242,13 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 24,
-    paddingBottom: 100,
+    paddingTop: 0,
   },
   gradientCard: {
     borderRadius: 24,
     padding: 24,
     width: '100%',
-    height: 140,
+    minHeight: 140,
     marginTop: 24,
     marginBottom: 32,
     shadowOffset: { width: 0, height: 10 },
@@ -287,9 +259,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    height: '100%',
   },
   balanceSection: {
+    flex: 1,
     justifyContent: 'center',
     gap: 4,
   },
@@ -300,6 +272,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   balanceRow: {
+    flexWrap: "wrap", columnGap: 8,
     flexDirection: 'row',
     alignItems: 'baseline',
   },
@@ -309,7 +282,7 @@ const styles = StyleSheet.create({
     marginRight: 4,
   },
   balanceAmount: {
-    fontSize: 48,
+    flexShrink: 1, fontSize: 38,
     fontWeight: '900',
     letterSpacing: -2,
   },
@@ -327,9 +300,8 @@ const styles = StyleSheet.create({
   },
   statBox: {
     flex: 1,
-    padding: 20,
-    borderRadius: 24,
-    borderWidth: 1,
+    padding: 14,
+    ...ui.card,
     alignItems: 'center',
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 4 },
@@ -343,6 +315,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   statLabel: {
+    textAlign: "center",
     fontSize: 12,
     fontWeight: '700',
     textTransform: 'uppercase',
@@ -362,6 +335,7 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   sectionTitle: {
+    flex: 1, marginRight: 8,
     fontSize: 18,
     fontWeight: '700',
   },
@@ -412,19 +386,8 @@ const styles = StyleSheet.create({
     marginBottom: 32,
     maxWidth: 260,
   },
-  startCollectingBtn: {
-    paddingVertical: 16,
-    paddingHorizontal: 40,
-    borderRadius: 999,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
-    shadowRadius: 12,
-    elevation: 8,
-  },
-  startCollectingText: {
-    fontWeight: '800',
-    fontSize: 16,
-  },
+  startCollectingBtn: { ...ui.action, ...ui.floating, paddingHorizontal: 24 },
+  startCollectingText: ui.label,
   // Item List
   listContainer: {
     gap: 12,
@@ -433,8 +396,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     padding: 16,
-    borderRadius: 16,
-    borderWidth: 1,
+    ...ui.card,
   },
   iconBox: {
     width: 44,
@@ -457,6 +419,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   itemAmountWrapper: {
+    maxWidth: "40%", marginLeft: 6,
     alignItems: 'flex-end',
   },
   itemAmount: {

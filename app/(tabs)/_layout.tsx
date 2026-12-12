@@ -13,7 +13,7 @@
  * @see {@link https://docs.expo.dev/router/advanced/tabs/} for Expo Router tabs documentation
  */
 
-import { FontAwesome, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import React from 'react';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -88,7 +88,7 @@ export default function TabLayout() {
           name="home"
           options={{
             title: t('tabs.home'),
-            tabBarIcon: ({ color }) => <FontAwesome name="home" size={24} color={color} />,
+            tabBarIcon: ({ color }) => <Ionicons name="home" size={24} color={color} />,
             tabBarStyle: { display: 'none' } // Hidden for full-screen map UX
           }}
         />
@@ -98,7 +98,7 @@ export default function TabLayout() {
           name="earnings"
           options={{
             title: t('tabs.earnings'),
-            tabBarIcon: ({ color }) => <MaterialCommunityIcons name="wallet" size={24} color={color} />,
+            tabBarIcon: ({ color }) => <Ionicons name="wallet-outline" size={24} color={color} />,
           }}
         />
 
@@ -107,7 +107,7 @@ export default function TabLayout() {
           name="account"
           options={{
             title: t('tabs.account'),
-            tabBarIcon: ({ color }) => <MaterialCommunityIcons name="account" size={24} color={color} />,
+            tabBarIcon: ({ color }) => <Ionicons name="person-outline" size={24} color={color} />,
           }}
         />
       </Tabs>

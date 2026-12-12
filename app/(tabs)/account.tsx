@@ -1,8 +1,9 @@
+import { collectorStyles as ui } from '../../components/collector/collectorStyles';
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import { Alert, Image, Linking, Modal, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuth } from "../../contexts/AuthContext";
 import { useTheme } from "../../contexts/ThemeContext";
 
@@ -10,81 +11,62 @@ import { Assets } from "../../constants/Assets";
 import { useLanguage } from "../../contexts/LanguageContext";
 import { Language } from "../../i18n/translations";
 
-// Design constants from Reference
-const DESIGN = {
-  colors: {
-    primaryLight: "#059669", // Emerald 600
-    primaryDark: "#4ade80",  // Neon Green
-    backgroundLight: "#f9fafb",
-    backgroundDark: "#121212",
-    cardDark: "#1e1e1e",
-    cardLight: "#ffffff",
-    textDark: "#f1f5f9",
-    textLight: "#0f172a",
-    slate500: "#64748B",
-    slate400: "#94A3B8",
-    borderDark: "#333333",
-    borderLight: "#E2E8F0",
-  },
-};
-
-
 const SettingItem = ({
   icon,
   label,
   value,
   onPress,
+  disabled = false,
   type = 'arrow',
   iconBg,
   iconColor,
   isVectorIcon = false,
   isDark,
   textColor
-}: any) => (
-  <TouchableOpacity
-    style={[styles.settingItem, { borderBottomColor: isDark ? '#2D2D2D' : '#F1F5F9' }]}
-    onPress={onPress}
-    disabled={type === 'switch'}
-    activeOpacity={0.7}
-  >
-    <View style={styles.settingLeft}>
-      <View style={[styles.iconContainer, { backgroundColor: iconBg || (isDark ? 'rgba(74, 222, 128, 0.2)' : '#DCFCE7') }]}>
-        {isVectorIcon ? (
-          <MaterialCommunityIcons name={icon} size={20} color={iconColor || (isDark ? DESIGN.colors.primaryDark : DESIGN.colors.primaryLight)} />
-        ) : (
-          <Ionicons name={icon} size={20} color={iconColor || (isDark ? DESIGN.colors.primaryDark : DESIGN.colors.primaryLight)} />
-        )}
+}: any) => {
+  const { colors } = useTheme();
+  return (
+    <TouchableOpacity
+      style={[styles.settingItem, { borderBottomColor: colors.divider }]}
+      onPress={onPress}
+      disabled={disabled || type === 'switch'}
+      activeOpacity={0.7}
+    >
+      <View style={styles.settingLeft}>
+        <View style={[styles.iconContainer, { backgroundColor: iconBg || (isDark ? 'rgba(74, 222, 128, 0.2)' : '#DCFCE7') }]}>
+          {isVectorIcon ? (
+            <MaterialCommunityIcons name={icon} size={20} color={iconColor || (colors.primary)} />
+          ) : (
+            <Ionicons name={icon} size={20} color={iconColor || (colors.primary)} />
+          )}
+        </View>
+        <Text style={[styles.settingLabel, { color: textColor }]}>{label}</Text>
       </View>
-      <Text style={[styles.settingLabel, { color: textColor }]}>{label}</Text>
-    </View>
-    {type === 'switch' ? (
-      <Switch
-        value={value}
-        onValueChange={onPress}
-        trackColor={{ false: "#767577", true: (isDark ? DESIGN.colors.primaryDark : DESIGN.colors.primaryLight) }}
-        thumbColor={value ? "#fff" : "#f4f3f4"}
-      />
-    ) : (
-      <Ionicons name="chevron-forward" size={20} color={isDark ? '#64748B' : '#CBD5E1'} />
-    )}
-  </TouchableOpacity>
-);
+      {type === 'switch' ? (
+        <Switch
+          value={value}
+          onValueChange={onPress}
+          trackColor={{ false: "#767577", true: (colors.primary) }}
+          thumbColor={value ? "#fff" : "#f4f3f4"}
+        />
+      ) : (
+        !disabled && <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
+      )}
+    </TouchableOpacity>
+  );
+};
 
 export default function AccountScreen() {
-  const { isDark, toggleTheme } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { colors, isDark, toggleTheme } = useTheme();
   const { t, language, setLanguage } = useLanguage();
   const { user, profile, signOut } = useAuth();
   const router = useRouter();
   const [modalVisible, setModalVisible] = useState(false);
 
-  const primaryColor = isDark ? DESIGN.colors.primaryDark : DESIGN.colors.primaryLight;
+  const primaryColor = colors.primary;
 
-  // Dynamic Theme Colors
-  const bgColor = isDark ? DESIGN.colors.backgroundDark : DESIGN.colors.backgroundLight;
-  const cardColor = isDark ? DESIGN.colors.cardDark : DESIGN.colors.cardLight;
-  const textColor = isDark ? DESIGN.colors.textDark : DESIGN.colors.textLight;
-  const subTextColor = isDark ? DESIGN.colors.slate400 : DESIGN.colors.slate500;
-  const borderColor = isDark ? DESIGN.colors.borderDark : DESIGN.colors.borderLight;
+  const { backgroundSecondary: bgColor, card: cardColor, text: textColor, textSecondary: subTextColor, border: borderColor } = colors;
 
   const languages: { code: Language; label: string; flag: string }[] = [
     { code: 'en', label: 'English', flag: '🇺🇸' },
@@ -114,7 +96,7 @@ export default function AccountScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: bgColor }]} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 104 }]} showsVerticalScrollIndicator={false}>
 
         {/* Header */}
         <View style={styles.header}>
@@ -131,8 +113,8 @@ export default function AccountScreen() {
               </View>
             </View>
 
-            <Text style={[styles.name, { color: textColor }]}>{profile?.full_name || user?.user_metadata?.full_name || "James"}</Text>
-            <Text style={[styles.email, { color: subTextColor }]}>{profile?.email || user?.email || "ionicb83@gmail.com"}</Text>
+            <Text style={[styles.name, { color: textColor }]}>{profile?.full_name || user?.user_metadata?.full_name || t("tabs.account")}</Text>
+            <Text style={[styles.email, { color: subTextColor }]}>{profile?.email || user?.email || ""}</Text>
 
             <View style={[styles.roleBadge, { backgroundColor: 'rgba(74, 222, 128, 0.2)', borderColor: 'rgba(74, 222, 128, 0.3)' }]}>
               <Text style={[styles.roleText, { color: primaryColor }]}>GOLD COLLECTOR</Text>
@@ -142,7 +124,7 @@ export default function AccountScreen() {
 
         {/* SETTINGS */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>{t('profile.settings')}</Text>
+          <Text style={[styles.sectionTitle, { color: subTextColor }]}>{t('profile.settings')}</Text>
           <View style={[styles.cardGroup, { backgroundColor: cardColor, borderColor: borderColor }]}>
             <SettingItem
               icon="moon-outline"
@@ -158,7 +140,7 @@ export default function AccountScreen() {
             <SettingItem
               icon="notifications-outline"
               label="Notifications"
-              onPress={() => { }}
+              disabled
               iconBg={isDark ? 'rgba(74, 222, 128, 0.2)' : '#DCFCE7'} // Primary Green
               iconColor={primaryColor}
               isDark={isDark}
@@ -178,7 +160,7 @@ export default function AccountScreen() {
 
         {/* HELP & SUPPORT */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>{t('profile.support')}</Text>
+          <Text style={[styles.sectionTitle, { color: subTextColor }]}>{t('profile.support')}</Text>
           <View style={[styles.cardGroup, { backgroundColor: cardColor, borderColor: borderColor }]}>
             <SettingItem
               icon="help-circle-outline"
@@ -192,7 +174,7 @@ export default function AccountScreen() {
             <SettingItem
               icon="document-text-outline"
               label="Terms of Service"
-              onPress={() => { }}
+              disabled
               iconBg={isDark ? 'rgba(16, 185, 129, 0.2)' : '#D1FAE5'} // Emerald
               iconColor={isDark ? '#34D399' : '#059669'}
               isDark={isDark}
@@ -203,7 +185,7 @@ export default function AccountScreen() {
 
         {/* DEVELOPER */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>{t('profile.developer')}</Text>
+          <Text style={[styles.sectionTitle, { color: subTextColor }]}>{t('profile.developer')}</Text>
           <View style={[styles.cardGroup, { backgroundColor: cardColor, borderColor: borderColor }]}>
             <SettingItem
               icon="github"
@@ -229,7 +211,7 @@ export default function AccountScreen() {
         </View>
 
         <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
-          <Text style={styles.logoutText}>{t('profile.logout')}</Text>
+          <Text style={[styles.logoutText, { color: colors.error }]}>{t('profile.logout')}</Text>
         </TouchableOpacity>
 
         <Text style={[styles.version, { color: subTextColor }]}>App Version 2.4.0 (Build 108)</Text>
@@ -246,7 +228,7 @@ export default function AccountScreen() {
                 style={[
                   styles.languageOption,
                   { borderBottomColor: borderColor },
-                  language === lang.code && { backgroundColor: isDark ? '#2D2D2D' : '#F8FAFC' }
+                  language === lang.code && { backgroundColor: colors.badgeBackground }
                 ]}
                 onPress={() => handleSelectLanguage(lang.code)}
               >
@@ -268,10 +250,10 @@ export default function AccountScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  scrollContent: { paddingBottom: 100 },
+  scrollContent: { flexGrow: 1 },
   header: { alignItems: 'center', marginTop: 20, marginBottom: 30 },
-  headerTitle: { fontSize: 20, fontWeight: 'bold', marginBottom: 24 },
-  profileCard: { alignItems: 'center' },
+  headerTitle: { ...ui.title, marginBottom: 24 },
+  profileCard: { paddingHorizontal: 20, alignItems: 'center' },
   avatarContainer: { position: 'relative', marginBottom: 16 },
   avatar: {
     width: 100,
@@ -312,9 +294,8 @@ const styles = StyleSheet.create({
     marginLeft: 8
   },
   cardGroup: {
-    borderRadius: 16,
+    ...ui.card,
     overflow: 'hidden',
-    borderWidth: 1,
   },
   settingItem: {
     flexDirection: 'row',
@@ -323,7 +304,7 @@ const styles = StyleSheet.create({
     padding: 16,
     borderBottomWidth: 1
   },
-  settingLeft: { flexDirection: 'row', alignItems: 'center' },
+  settingLeft: { flex: 1, marginRight: 8, flexDirection: 'row', alignItems: 'center' },
   iconContainer: {
     width: 40,
     height: 40,
@@ -332,8 +313,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginRight: 16
   },
-  settingLabel: { fontSize: 16, fontWeight: '600' },
+  settingLabel: { flexShrink: 1, fontSize: 16, fontWeight: '600' },
   logoutButton: {
+    ...ui.action,
     marginHorizontal: 20,
     marginTop: 10,
     alignItems: 'center'
@@ -345,7 +327,7 @@ const styles = StyleSheet.create({
   },
   version: { textAlign: 'center', marginTop: 30, fontSize: 12 },
   modalOverlay: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  modalMenu: { width: 300, borderRadius: 20, padding: 24, elevation: 5 },
+  modalMenu: { width: '90%', maxWidth: 380, borderRadius: 20, padding: 24, elevation: 5 },
   modalTitle: { fontSize: 18, fontWeight: 'bold', marginBottom: 16, textAlign: 'center' },
   languageOption: { flexDirection: 'row', alignItems: 'center', paddingVertical: 16, borderBottomWidth: 1, paddingHorizontal: 4 },
   flagIcon: { fontSize: 24, marginRight: 16 },

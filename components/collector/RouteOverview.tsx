@@ -1,3 +1,4 @@
+import { collectorStyles as ui } from './collectorStyles';
 import { Ionicons } from '@expo/vector-icons';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -33,7 +34,7 @@ export default function RouteOverview({
     const from = i === 0 ? origin : queue[i - 1];
     return sum + getHaversineDistance(from.latitude, from.longitude, job.latitude, job.longitude) / 1000;
   }, 0);
-  const primary = { color: colors.primary, fontWeight: '800' as const };
+  const primary = { textAlign: 'center' as const, color: colors.primary, fontWeight: '800' as const };
   const muted = { color: colors.textSecondary, fontSize: 13 };
   return (
     <Modal visible transparent animationType="slide" onRequestClose={busy ? () => {} : onClose}>
@@ -75,7 +76,7 @@ export default function RouteOverview({
               <Text style={primary}>View route</Text>
             </TouchableOpacity>
             {queue.length > 2 && <TouchableOpacity disabled={busy} style={[styles.action, { backgroundColor: colors.primary }]} onPress={onOptimize}>
-              <Text style={{ color: '#FFF', fontWeight: '800' }}>{busy ? 'Checking…' : 'Re-optimize'}</Text>
+              <Text style={{ ...ui.label, color: colors.textInverse }}>{busy ? 'Checking…' : 'Re-optimize'}</Text>
             </TouchableOpacity>}
           </View>
         </View>
@@ -90,5 +91,5 @@ const styles = StyleSheet.create({
   title: { fontSize: 22, fontWeight: '900', flex: 1 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
   number: { width: 30, lineHeight: 30, borderRadius: 15, overflow: 'hidden', color: '#FFF', textAlign: 'center', fontWeight: '800' },
-  action: { flex: 1, borderRadius: 16, alignItems: 'center', justifyContent: 'center', minHeight: 50 },
+  action: { ...ui.action, flex: 1 },
 });

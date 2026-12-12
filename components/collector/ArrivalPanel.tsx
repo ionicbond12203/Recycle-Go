@@ -1,3 +1,4 @@
+import { collectorStyles as ui } from './collectorStyles';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -102,7 +103,7 @@ const s = StyleSheet.create({
   details: { paddingTop: 18, gap: 10 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   flex: { flex: 1 },
-  kicker: { fontSize: 14, fontWeight: '700' },
+  kicker: { flexShrink: 1, fontSize: 14, fontWeight: '700' },
   badge: { paddingHorizontal: 11, paddingVertical: 6, fontSize: 13, fontWeight: '700', borderRadius: 16 },
   address: { fontSize: 21, fontWeight: '800', letterSpacing: -0.4 },
   person: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12, gap: 12, marginBottom: 4 },
@@ -111,10 +112,10 @@ const s = StyleSheet.create({
   materials: { fontSize: 13, marginTop: 3 },
   action: { alignItems: 'center', justifyContent: 'center', borderRadius: 14, flex: 1, gap: 4, padding: 9 },
   label: { fontSize: 13, fontWeight: '600', textAlign: 'center', flexShrink: 1 },
-  note: { padding: 12, borderRadius: 14 },
+  note: { ...ui.notice, padding: 12, borderRadius: 14 },
   clear: { minHeight: 44, justifyContent: 'center' },
   footer: { marginTop: 14, gap: 12 },
   report: { flex: 2, minHeight: 48, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6 },
-  primary: { flex: 3, minHeight: 52, padding: 10, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, borderRadius: 16 },
-  button: { fontSize: 16, fontWeight: '700', textAlign: 'center', flexShrink: 1 },
+  primary: { ...ui.action, flex: 3 },
+  button: ui.label,
 });
