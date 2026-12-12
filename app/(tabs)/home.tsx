@@ -127,6 +127,8 @@ export default function CollectorHomeScreen() {
   const [activeQueue, setActiveQueue] = useState<Job[]>([]);
   const [showFullQueueRoute, setShowFullQueueRoute] = useState(false);
   const [showDetailModal, setShowDetailModal] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showContributorListModal, setShowContributorListModal] = useState(false);
 
   /** Calculated route metrics (distance/duration) from Directions API. */
@@ -722,37 +724,86 @@ export default function CollectorHomeScreen() {
     }
   };
 
+  // Tapping a marker selects it in the request popup; item details open from the popup.
   const handleMarkerPress = (job: Job) => {
     setActiveJob(job);
     setRouteInfo(null);
     if (job.address === "Tap to view address") resolveAddressForJob(job);
-    setShowDetailModal(true);
   };
 
-  const handleAddToQueue = () => {
-    if (!activeJob) return;
+  const showToast = React.useCallback((message: string) => {
+    setToastMessage(message);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastMessage(null), 1600);
+  }, []);
+  useEffect(() => () => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+  }, []);
 
-    const alreadyQueued = activeQueue.some((job: Job) => job.id === activeJob.id);
+  /** Adds jobs to the route queue, up to the route stop limit. Returns the jobs actually added. */
+  const addJobsToQueue = (jobs: Job[]): Job[] => {
+    const queuedIds = new Set(activeQueue.map((job: Job) => job.id));
+    const candidates = jobs.filter((job) => !queuedIds.has(job.id));
     const routeStopLimit = getRouteStopLimit();
-    if (!alreadyQueued && activeQueue.length >= routeStopLimit) {
+    const room = Math.max(0, routeStopLimit - activeQueue.length);
+    const added = candidates.slice(0, room);
+
+    if (added.length < candidates.length) {
       Alert.alert(
         'Google API cost protection',
         `This build allows at most ${routeStopLimit} route stops. Increase EXPO_PUBLIC_GOOGLE_ROUTE_STOP_LIMIT only with matching API quotas.`
       );
-      return;
     }
+    if (added.length === 0) return [];
 
-    // Add to queue if not already there
-    setActiveQueue((prev: Job[]) => {
-      if (prev.find((j: Job) => j.id === activeJob.id)) return prev;
-      return [...prev, activeJob];
-    });
+    const nextQueue = [...activeQueue, ...added];
+    setActiveQueue(nextQueue);
+    showToast(added.length === 1
+      ? `Added to route · ${nextQueue.length} stop${nextQueue.length > 1 ? 's' : ''}`
+      : `Added ${added.length} to route · ${nextQueue.length} stops`);
+    return added;
+  };
 
-    // Reset view to searching/idle context but keep job selected or deselect?
-    // Let's keep it selected so they see it's added.
-    Alert.alert("Added to Route", "Job added to your pickup queue.");
-    // Optionally: clear activeJob to allow selecting others?
-    // setActiveJob(null);
+  const removeJobFromQueue = (job: Job) => {
+    setActiveQueue((prev: Job[]) => prev.filter((j: Job) => j.id !== job.id));
+    showToast('Removed from route');
+  };
+
+  const handleAddToQueue = () => {
+    if (activeJob) addJobsToQueue([activeJob]);
+  };
+
+  const handleToggleQueueFromList = (job: Job) => {
+    if (activeQueue.some((j: Job) => j.id === job.id)) removeJobFromQueue(job);
+    else addJobsToQueue([job]);
+  };
+
+  const handleAddAllFromList = () => {
+    const added = addJobsToQueue(availableJobs);
+    setShowContributorListModal(false);
+    const queue = [...activeQueue, ...added];
+    if (!activeJob && queue.length > 0) setActiveJob(queue[0]);
+    if (mapRef.current && queue.length > 0) {
+      mapRef.current.fitToCoordinates(
+        [latestDriverLocationRef.current, ...queue.map((j: Job) => ({ latitude: j.latitude, longitude: j.longitude }))],
+        { edgePadding: { top: 100, right: 50, bottom: 320, left: 50 }, animated: true }
+      );
+    }
+  };
+
+  /** Deselect the current contributor but keep the search results and route queue. */
+  const handleCloseRequest = () => {
+    setActiveJob(null);
+    setRouteInfo(null);
+  };
+
+  /** Leave the search: clears results and the route queue. */
+  const handleEndSearch = () => {
+    setActiveJob(null);
+    setAvailableJobs([]);
+    setActiveQueue([]);
+    setRouteInfo(null);
+    setAppState('idle');
   };
 
   const getRouteJobs = () => {
@@ -892,14 +943,16 @@ export default function CollectorHomeScreen() {
     }
   };
 
+  /** Reject the current contributor: drop it from the route and the map, keep the rest of the search. */
   const handleDeclineJob = () => {
+    if (!activeJob) return;
+    const remainingJobs = availableJobs.filter((j: Job) => j.id !== activeJob.id);
+    const remainingQueue = activeQueue.filter((j: Job) => j.id !== activeJob.id);
+    setActiveQueue(remainingQueue);
+    setAvailableJobs(remainingJobs);
     setActiveJob(null);
-    setAvailableJobs([]);
-    // Also remove from queue if it was there
-    if (activeJob) {
-      setActiveQueue((prev: Job[]) => prev.filter((j: Job) => j.id !== activeJob.id));
-    }
-    setAppState('idle');
+    setRouteInfo(null);
+    if (remainingJobs.length === 0 && remainingQueue.length === 0) setAppState('idle');
   };
 
   /**
@@ -1148,12 +1201,12 @@ export default function CollectorHomeScreen() {
           colors={colors}
         isDark={isDark}
         availableJobs={availableJobs}
-        onClose={() => {
-          setShowContributorListModal(false);
-          setAppState('idle');
-          setAvailableJobs([]);
-        }}
+        activeQueue={activeQueue}
+        // Closing the list only hides it; markers stay and the bottom bar can reopen it.
+        onClose={() => setShowContributorListModal(false)}
         onSelectContributor={handleSelectContributor}
+        onToggleQueue={handleToggleQueueFromList}
+        onAddAll={handleAddAllFromList}
       />
 
       {/* Top Right Utility Buttons */}
@@ -1239,8 +1292,61 @@ export default function CollectorHomeScreen() {
           onAddToQueue={handleAddToQueue}
           onStartRoute={handleStartRoute}
           onAcceptJob={handleAcceptJob}
-          onDeclineJob={handleDeclineJob}
+          onClose={handleCloseRequest}
+          onRemoveFromQueue={() => removeJobFromQueue(activeJob)}
+          onShowList={availableJobs.length > 0 ? () => setShowContributorListModal(true) : undefined}
         />
+      )}
+      {appState === 'request_received' && !activeJob && !showContributorListModal && (
+        <View
+          style={{
+            position: 'absolute',
+            left: 16,
+            right: 16,
+            bottom: 120 + insets.bottom,
+            flexDirection: 'row',
+            gap: 10,
+            padding: 10,
+            borderRadius: 20,
+            backgroundColor: isDark ? 'rgba(30, 32, 30, 0.98)' : 'rgba(255, 255, 255, 0.98)',
+            borderWidth: 1,
+            borderColor: colors.border,
+          }}
+        >
+          <TouchableOpacity
+            onPress={() => setShowContributorListModal(true)}
+            style={{ flex: 1, paddingVertical: 14, borderRadius: 14, alignItems: 'center', borderWidth: 1, borderColor: colors.primary }}
+          >
+            <Text style={{ color: colors.primary, fontWeight: '800' }}>List ({availableJobs.length})</Text>
+          </TouchableOpacity>
+          {activeQueue.length > 0 && (
+            <TouchableOpacity
+              onPress={handleStartRoute}
+              style={{ flex: 1.4, paddingVertical: 14, borderRadius: 14, alignItems: 'center', backgroundColor: colors.primary }}
+            >
+              <Text style={{ color: '#fff', fontWeight: '800' }}>Navigate All ({activeQueue.length})</Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity onPress={handleEndSearch} style={{ paddingVertical: 14, paddingHorizontal: 12, justifyContent: 'center' }}>
+            <Ionicons name="close" size={22} color={colors.textSecondary} />
+          </TouchableOpacity>
+        </View>
+      )}
+      {toastMessage && (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            top: insets.top + 12,
+            alignSelf: 'center',
+            paddingHorizontal: 16,
+            paddingVertical: 10,
+            borderRadius: 20,
+            backgroundColor: 'rgba(15, 23, 42, 0.88)',
+          }}
+        >
+          <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13 }}>{toastMessage}</Text>
+        </View>
       )}
       {appState === 'navigating' && activeJob && (
         <NavigationOverviewPanel

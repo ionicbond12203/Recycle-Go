@@ -93,6 +93,165 @@ export interface MaterialInfo {
     co2: number; // Added CO2 in kg
 }
 
+export interface NormalizedAIClassification extends MaterialInfo {
+    labels: string[];
+}
+
+type CanonicalMaterial = 'E-Waste' | 'Plastic' | 'Metal' | 'Glass' | 'Paper' | 'Cannot Recycle' | 'General Waste';
+
+const MATERIAL_POLICY: Record<CanonicalMaterial, Omit<MaterialInfo, 'name'>> = {
+    'E-Waste': {
+        material: 'E-Waste',
+        points: 20,
+        recyclable: true,
+        instruction: 'Ensure personal data is wiped. Remove loose batteries if possible.',
+        co2: 2.5,
+    },
+    Plastic: {
+        material: 'Plastic',
+        points: 5,
+        recyclable: true,
+        instruction: 'Empty and rinse the container. Remove non-plastic parts where possible.',
+        co2: 0.5,
+    },
+    Metal: {
+        material: 'Metal',
+        points: 10,
+        recyclable: true,
+        instruction: 'Empty and rinse the item. Handle sharp edges carefully.',
+        co2: 1.5,
+    },
+    Glass: {
+        material: 'Glass',
+        points: 8,
+        recyclable: true,
+        instruction: 'Remove lids or corks and rinse the bottle or jar thoroughly.',
+        co2: 0.8,
+    },
+    Paper: {
+        material: 'Paper',
+        points: 3,
+        recyclable: true,
+        instruction: 'Keep it clean and dry. Remove plastic tape or glossy covers.',
+        co2: 0.3,
+    },
+    'Cannot Recycle': {
+        material: 'Cannot Recycle',
+        points: 0,
+        recyclable: false,
+        instruction: 'This item is not suitable for smart recycling bins.',
+        co2: 0,
+    },
+    'General Waste': {
+        material: 'General Waste',
+        points: 0,
+        recyclable: false,
+        instruction: 'Material could not be identified confidently. Please use manual entry or discard it appropriately.',
+        co2: 0,
+    },
+};
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+        ? value as Record<string, unknown>
+        : null;
+}
+
+function cleanText(value: unknown, maxLength: number): string {
+    if (typeof value !== 'string') return '';
+    return value.replace(/[\u0000-\u001F\u007F]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLength);
+}
+
+function normalizeLabels(value: unknown): string[] {
+    if (!Array.isArray(value)) return [];
+    const unique = new Map<string, string>();
+    for (const rawLabel of value) {
+        const label = cleanText(rawLabel, 80);
+        if (label) unique.set(label.toLowerCase(), label);
+        if (unique.size === 10) break;
+    }
+    return [...unique.values()];
+}
+
+function canonicalizeMaterial(value: unknown): CanonicalMaterial | null {
+    const material = cleanText(value, 40).toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+    const aliases: Record<string, CanonicalMaterial> = {
+        'e waste': 'E-Waste',
+        ewaste: 'E-Waste',
+        electronics: 'E-Waste',
+        electronic: 'E-Waste',
+        plastic: 'Plastic',
+        pet: 'Plastic',
+        metal: 'Metal',
+        aluminium: 'Metal',
+        aluminum: 'Metal',
+        glass: 'Glass',
+        paper: 'Paper',
+        cardboard: 'Paper',
+        'cannot recycle': 'Cannot Recycle',
+        'non recyclable': 'Cannot Recycle',
+        'not recyclable': 'Cannot Recycle',
+        'general waste': 'General Waste',
+        unknown: 'General Waste',
+    };
+    return aliases[material] ?? null;
+}
+
+/**
+ * Treats model output as untrusted input. The model may identify an item, but
+ * reward values and recyclability always come from the local policy above.
+ */
+export function normalizeAIClassification(value: unknown): NormalizedAIClassification {
+    const candidate = asRecord(value);
+    if (!candidate) {
+        return { ...MATERIAL_POLICY['General Waste'], name: 'Unidentified Item', labels: [] };
+    }
+
+    const labels = normalizeLabels(candidate.labels);
+    const requestedName = cleanText(candidate.name, 80);
+    const evidence = [...labels, requestedName].filter(Boolean);
+    const evidenceResult = mapLabelsToMaterial(evidence);
+    let material = canonicalizeMaterial(candidate.material);
+
+    if (!material) {
+        material = canonicalizeMaterial(evidenceResult.material) ?? 'General Waste';
+    }
+
+    // Resolve contradictory AI fields conservatively. Clear evidence of food,
+    // non-bin objects, or contaminated paper must never be upgraded to recyclable.
+    if (material !== 'Cannot Recycle' && material !== 'General Waste' && !evidenceResult.recyclable
+        && evidenceResult.material !== 'General Waste') {
+        material = 'Cannot Recycle';
+    }
+
+    const policy = MATERIAL_POLICY[material];
+    const name = requestedName || (material === 'General Waste' ? 'Unidentified Item' : `${material} Item`);
+    return { ...policy, name, labels };
+}
+
+export function parseAIClassificationJson(text: string): unknown {
+    const trimmed = text.trim();
+    const withoutFence = trimmed
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/i, '')
+        .trim();
+
+    try {
+        return JSON.parse(withoutFence);
+    } catch {
+        const objectStart = withoutFence.indexOf('{');
+        const objectEnd = withoutFence.lastIndexOf('}');
+        if (objectStart >= 0 && objectEnd > objectStart) {
+            try {
+                return JSON.parse(withoutFence.slice(objectStart, objectEnd + 1));
+            } catch {
+                return null;
+            }
+        }
+        return null;
+    }
+}
+
 // Noise labels to ignore in naming
 const IGNORED_LABELS = [
     'product', 'material', 'rectangle', 'font', 'electric blue',

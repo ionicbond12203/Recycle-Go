@@ -1,10 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, FlatList, Image, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, FlatList, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTheme } from "../../contexts/ThemeContext";
 import { supabase } from "../../lib/supabase";
+import UserAvatar from "../../components/UserAvatar";
 
 // Types
 interface UserProfile {
@@ -155,10 +156,7 @@ export default function UsersManager() {
 
     const renderItem = ({ item }: { item: UserProfile }) => (
         <View style={[styles.userCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Image
-                source={{ uri: item.avatar_url || "https://i.pravatar.cc/150?u=" + item.id }}
-                style={styles.avatar}
-            />
+            <UserAvatar uri={item.avatar_url} name={item.full_name || item.email} style={styles.avatar} />
             <View style={styles.userInfo}>
                 <Text style={[styles.userName, { color: colors.text }]}>
                     {item.full_name || item.email?.split('@')[0] || "Anonymous User"}

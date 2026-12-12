@@ -1,10 +1,11 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import React from "react";
-import { ActivityIndicator, Alert, Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Alert, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import MapView, { Marker, PROVIDER_GOOGLE } from "react-native-maps";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import GuardedDirectionsPolyline from "../maps/GuardedDirectionsPolyline";
+import UserAvatar from "../UserAvatar";
 import { useLanguage } from "../../contexts/LanguageContext";
 import { useTheme } from "../../contexts/ThemeContext";
 import { getHaversineDistance } from "../../lib/algorithms";
@@ -207,7 +208,7 @@ export default function TrackingView({
             )}
 
             <View style={[styles.driverRow, { backgroundColor: colors.backgroundSecondary, borderColor: colors.border }]}>
-                <Image source={{ uri: collectorAvatar || "https://i.pravatar.cc/150?u=default" }} style={[styles.driverAvatar, { backgroundColor: colors.border }]} />
+                <UserAvatar uri={collectorAvatar} name={collectorName} style={styles.driverAvatar} backgroundColor={colors.border} />
                 <View style={{ flex: 1, marginLeft: 15 }}>
                     <Text style={[styles.driverName, { color: colors.text }]}>{collectorName || t('tracking.assignedCollector')}</Text>
                     <Text style={[styles.driverPlate, { color: colors.textSecondary }]}>{t('tracking.verifiedPickup')}</Text>

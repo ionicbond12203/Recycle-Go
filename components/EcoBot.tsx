@@ -21,6 +21,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useTheme } from '../contexts/ThemeContext';
+import { detectContributorAgentAction, type ContributorAgentAction } from '../domain/agent/contributorAgent';
 import { askEcoAgent, processVoiceCommand } from '../lib/gemini';
 
 interface Message {
@@ -37,9 +38,12 @@ interface EcoBotProps {
     onOpenCart?: () => void;
     onViewProfile?: () => void;
     onTrack?: () => void;
+    onRequestPickup?: () => void;
     onOptimizeRoute?: (mode: 'standard' | 'green') => void;
     onMarkArrived?: () => void;
     userStats?: { points: number, savedCO2: string, recycled: string };
+    cartItemCount?: number;
+    isPickupActive?: boolean;
     initialMessage?: string;
 }
 
@@ -47,7 +51,7 @@ interface QuickAction {
     label: string;
     prompt: string;
     icon: keyof typeof Ionicons.glyphMap;
-    localAction?: 'scan' | 'cart' | 'track' | 'fastRoute' | 'greenRoute' | 'arrived';
+    localAction?: ContributorAgentAction | 'fastRoute' | 'greenRoute' | 'arrived';
 }
 
 const CHAT_HISTORY_LIMIT = 30;
@@ -85,6 +89,7 @@ const sanitizeAgentReply = (reply: string) => (
         .replace('[ACTION_OPEN_CART]', '')
         .replace('[ACTION_VIEW_PROFILE]', '')
         .replace('[ACTION_TRACK_DRIVER]', '')
+        .replace('[ACTION_REQUEST_PICKUP]', '')
         .replace('[ACTION_REOPTIMIZE_FAST]', '')
         .replace('[ACTION_REOPTIMIZE_GREEN]', '')
         .replace('[ACTION_ARRIVED]', '')
@@ -226,9 +231,12 @@ export default function EcoBot({
     onOpenCart,
     onViewProfile,
     onTrack,
+    onRequestPickup,
     onOptimizeRoute,
     onMarkArrived,
     userStats,
+    cartItemCount = 0,
+    isPickupActive = false,
     initialMessage
 }: EcoBotProps) {
     const { colors } = useTheme();
@@ -281,6 +289,7 @@ export default function EcoBot({
             : [
                 { label: t('ecobot.quick.scanItem'), prompt: t('ecobot.prompts.scanItem'), icon: 'camera-outline', localAction: 'scan' },
                 { label: t('ecobot.quick.cart'), prompt: t('ecobot.prompts.cart'), icon: 'cart-outline', localAction: 'cart' },
+                { label: t('tracking.confirmPickup'), prompt: t('tracking.shareInstruction'), icon: 'location-outline', localAction: 'requestPickup' },
                 { label: t('ecobot.quick.prepareItems'), prompt: t('ecobot.prompts.prepareItems'), icon: 'water-outline' },
                 { label: t('ecobot.quick.trackPickup'), prompt: t('ecobot.prompts.trackPickup'), icon: 'map-outline', localAction: 'track' }
             ]
@@ -295,6 +304,8 @@ export default function EcoBot({
             setTimeout(onViewProfile, 800);
         } else if (reply.includes('[ACTION_TRACK_DRIVER]') && onTrack) {
             setTimeout(onTrack, 800);
+        } else if (reply.includes('[ACTION_REQUEST_PICKUP]') && onRequestPickup) {
+            setTimeout(onRequestPickup, 800);
         } else if (reply.includes('[ACTION_REOPTIMIZE_FAST]') && onOptimizeRoute) {
             setTimeout(() => onOptimizeRoute('standard'), 800);
         } else if (reply.includes('[ACTION_REOPTIMIZE_GREEN]') && onOptimizeRoute) {
@@ -329,6 +340,18 @@ export default function EcoBot({
             return t('ecobot.localReplies.track');
         }
 
+        if (action === 'profile' && onViewProfile) {
+            setTimeout(onViewProfile, 500);
+            return t('profile.title');
+        }
+
+        if (action === 'requestPickup' && onRequestPickup) {
+            setTimeout(onRequestPickup, 500);
+            return isPickupActive
+                ? t('tracking.locationShared')
+                : t('tracking.shareInstruction');
+        }
+
         if (action === 'fastRoute' && onOptimizeRoute) {
             setTimeout(() => onOptimizeRoute('standard'), 500);
             return t('ecobot.localReplies.fastRoute');
@@ -350,9 +373,7 @@ export default function EcoBot({
     const detectLocalIntent = (text: string): QuickAction['localAction'] | undefined => {
         const lower = text.toLowerCase();
 
-        if (!isCollector && /\b(camera|scan|scanner|photo|take picture)\b/.test(lower)) return 'scan';
-        if (!isCollector && /\b(cart|checkout|basket)\b/.test(lower)) return 'cart';
-        if (!isCollector && /\b(track|tracking|driver|collector)\b/.test(lower)) return 'track';
+        if (!isCollector) return detectContributorAgentAction(text);
         if (isCollector && /\b(fast|fastest|standard|speed)\b/.test(lower) && /\b(route|optimize|navigation)\b/.test(lower)) return 'fastRoute';
         if (isCollector && /\b(green|eco|fuel|co2)\b/.test(lower) && /\b(route|optimize|navigation)\b/.test(lower)) return 'greenRoute';
         if (isCollector && /\b(arrived|reached|i am here|i'm here)\b/.test(lower)) return 'arrived';
@@ -481,6 +502,7 @@ export default function EcoBot({
                     else if (result.action === '[ACTION_OPEN_CART]' && onOpenCart) setTimeout(onOpenCart, 800);
                     else if (result.action === '[ACTION_VIEW_PROFILE]' && onViewProfile) setTimeout(onViewProfile, 800);
                     else if (result.action === '[ACTION_TRACK_DRIVER]' && onTrack) setTimeout(onTrack, 800);
+                    else if ((result.action === 'schedulePickup' || result.action === '[ACTION_REQUEST_PICKUP]') && onRequestPickup) setTimeout(onRequestPickup, 800);
                     else if (result.action === '[ACTION_REOPTIMIZE_FAST]' && onOptimizeRoute) setTimeout(() => onOptimizeRoute('standard'), 800);
                     else if (result.action === '[ACTION_REOPTIMIZE_GREEN]' && onOptimizeRoute) setTimeout(() => onOptimizeRoute('green'), 800);
                     else if (result.action === '[ACTION_ARRIVED]' && onMarkArrived) setTimeout(onMarkArrived, 800);
@@ -535,7 +557,11 @@ export default function EcoBot({
         setIsStreaming(true);
 
         try {
-            const finalReply = await askEcoAgent(textToSend, messages, userStats);
+            const finalReply = await askEcoAgent(textToSend, messages, userStats, {
+                role: isCollector ? 'collector' : 'contributor',
+                cartItemCount,
+                isPickupActive,
+            });
             const hasAction = finalReply.includes('[CONTACT_ACTION]');
 
             triggerActionsFromReply(finalReply);

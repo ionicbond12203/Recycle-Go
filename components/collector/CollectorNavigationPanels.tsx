@@ -1,10 +1,11 @@
 import { FontAwesome, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import React from 'react';
-import { Image, Text, TouchableOpacity, View } from 'react-native';
+import { Text, TouchableOpacity, View } from 'react-native';
 import type { ThemeColors } from '../../constants/Colors';
 import type { RouteMetrics } from '../../lib/algorithms';
 import type { Job } from '../../types';
 import type { AlgorithmMode, NextTurn } from '../../types/collector';
+import UserAvatar from '../UserAvatar';
 import { collectorHomeStyles as styles } from './collectorHomeStyles';
 
 interface RouteInfo {
@@ -53,7 +54,7 @@ export function NavigationOverviewPanel({
     <View style={[styles.navPanel, { paddingBottom: bottomInset + 10, backgroundColor: isDark ? 'rgba(30,30,30,0.95)' : '#FFF' }]}>
       <View style={styles.dragHandle} />
       <View style={styles.navHeader}>
-        <Image source={{ uri: activeJob.contributorAvatar || 'https://i.pravatar.cc/150?u=default' }} style={styles.navAvatar} />
+        <UserAvatar uri={activeJob.contributorAvatar} name={activeJob.contributorName} style={styles.navAvatar} />
         <View style={{ flex: 1, marginHorizontal: 12, justifyContent: 'center' }}>
           <Text style={[styles.navName, { color: colors.text }]} numberOfLines={2} ellipsizeMode="tail">
             {activeJob.address || 'Unknown Location'}

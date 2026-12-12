@@ -20,6 +20,12 @@ interface ChatMessage {
     sender: 'user' | 'bot';
 }
 
+interface EcoAgentContext {
+    role: 'contributor' | 'collector';
+    cartItemCount?: number;
+    isPickupActive?: boolean;
+}
+
 export async function askGemini(prompt: string, history: ChatMessage[] = []): Promise<string> {
     if (!API_KEY) {
         console.error("Missing API Key");
@@ -238,7 +244,12 @@ export async function getDailyTip(language: 'en' | 'zh' | 'ms' = 'en'): Promise<
     };
 }
 
-export async function askEcoAgent(prompt: string, history: ChatMessage[] = [], userStats?: { points: number, savedCO2: string, recycled: string }): Promise<string> {
+export async function askEcoAgent(
+    prompt: string,
+    history: ChatMessage[] = [],
+    userStats?: { points: number, savedCO2: string, recycled: string },
+    agentContext: EcoAgentContext = { role: 'contributor' },
+): Promise<string> {
     const API_KEY = process.env.EXPO_PUBLIC_GEMINI_API_KEY || "";
     const retrievedContext = retrieveKnowledgeContext(prompt);
     let contents: any[] = history.map(m => ({
@@ -251,10 +262,13 @@ export async function askEcoAgent(prompt: string, history: ChatMessage[] = [], u
 If the user's instructions contain clear business intent (checkout, check stats, scan, route optimization, arrival), call the corresponding function. 
 When you receive the function response, formulate a friendly conversational reply.
 
-The current user's real environmental and financial data is as follows:
+The current user's role is: ${agentContext.role}.
+The current user's real app data is as follows:
 - Eco Points / Balance: ${userStats?.points || 0}
 - Total CO2 Saved: ${userStats?.savedCO2 || '0kg'}
-- Total Weight Recycled: ${userStats?.recycled || '0'} kg
+- Recycled Item Count: ${userStats?.recycled || '0'}
+- Items Currently In Cart: ${agentContext.cartItemCount || 0}
+- Pickup Already Active: ${agentContext.isPickupActive ? 'yes' : 'no'}
 
 RETRIEVED APP KNOWLEDGE:
 Use this retrieved context as the main factual source for Recycle-Go and recycling questions. If the answer is not covered by the retrieved context or app state, say what you can confirm and avoid inventing details.
@@ -263,6 +277,8 @@ ${retrievedContext}
 ROLES:
 - If the user mentions "Earnings", "Balance", or "Weight", use the data above.
 - If the user mentions "Navigation", "Route", or "Arrived", they are likely a Collector (Driver). Assist them with Logistics.
+- Never claim a pickup was created merely because a tool was requested. schedulePickup only asks the app to show a user confirmation.
+- Never invent or change points, CO2, weights, transaction status, or pickup status.
 
 APP FACTS:
 - Recycle-Go was developed by IONIC.
@@ -273,7 +289,7 @@ APP FACTS:
         functionDeclarations: [
             {
                 name: "schedulePickup",
-                description: "Call when the user explicitly states they have recyclables at home to be collected or want to request a pickup.",
+                description: "CONTRIBUTOR ONLY: Ask the app to show a pickup confirmation. Call only when the user explicitly requests a pickup. This does not create the pickup by itself.",
                 parameters: {
                     type: "OBJECT",
                     properties: {
@@ -325,6 +341,22 @@ APP FACTS:
             }
         ]
     }];
+
+    const contributorTools = new Set([
+        'schedulePickup',
+        'openScanner',
+        'openCart',
+        'viewProfile',
+        'trackDriver',
+    ]);
+    const collectorTools = new Set([
+        'optimizeRoute',
+        'setArrived',
+        'checkEarnings',
+    ]);
+    const allowedTools = agentContext.role === 'collector' ? collectorTools : contributorTools;
+    tools[0].functionDeclarations = tools[0].functionDeclarations
+        .filter((declaration) => allowedTools.has(declaration.name));
 
     const models = TEXT_MODEL_FALLBACKS;
 
@@ -384,7 +416,13 @@ APP FACTS:
             let functionResult: any = { success: true };
 
             if (fnCall.name === "schedulePickup") {
-                functionResult = { status: "driver_dispatched", material: fnCall.args.materialType };
+                actionTags.push("[ACTION_REQUEST_PICKUP]");
+                functionResult = {
+                    status: "confirmation_required",
+                    material: fnCall.args?.materialType,
+                    cartItemCount: agentContext.cartItemCount || 0,
+                    pickupAlreadyActive: !!agentContext.isPickupActive,
+                };
             } else if (fnCall.name === "openScanner") {
                 actionTags.push("[ACTION_SCAN]");
                 functionResult = { status: "camera_opened" };
@@ -397,6 +435,17 @@ APP FACTS:
             } else if (fnCall.name === "trackDriver") {
                 actionTags.push("[ACTION_TRACK_DRIVER]");
                 functionResult = { status: "map_opened_driver_location_synced" };
+            } else if (fnCall.name === "optimizeRoute") {
+                actionTags.push(fnCall.args?.mode === 'green' ? "[ACTION_REOPTIMIZE_GREEN]" : "[ACTION_REOPTIMIZE_FAST]");
+                functionResult = { status: "route_optimization_requested", mode: fnCall.args?.mode || 'standard' };
+            } else if (fnCall.name === "setArrived") {
+                actionTags.push("[ACTION_ARRIVED]");
+                functionResult = { status: "arrival_requested" };
+            } else if (fnCall.name === "checkEarnings") {
+                actionTags.push("[ACTION_EARNINGS]");
+                functionResult = { status: "stats_returned", ...userStats };
+            } else {
+                functionResult = { success: false, status: "unsupported_tool" };
             }
 
             // Append model's tool call thought to history

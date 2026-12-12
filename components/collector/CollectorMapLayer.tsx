@@ -220,6 +220,8 @@ export default function CollectorMapLayer({
       showsUserLocation={permission}
       showsCompass={false}
       showsMyLocationButton={false}
+      // Keep the camera still when a marker is tapped so the next marker stays where it was.
+      moveOnMarkerPress={false}
       mapPadding={{ top: appState === 'driving' && navigationMode === 'internal' ? height * 0.25 : 0, bottom: 0, left: 0, right: 0 }}
     >
       <Marker ref={collectorMarkerRef} coordinate={driverLocation} title="You">

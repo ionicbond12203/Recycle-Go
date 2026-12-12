@@ -1,13 +1,14 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React from "react";
-import { Alert, Image, Linking, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from "react-native";
+import { Alert, Linking, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from "react-native";
 import { GameMechanics } from "../../constants/GameMechanics";
 import { useAuth } from "../../contexts/AuthContext";
 import { useLanguage } from "../../contexts/LanguageContext";
 import { useTheme } from "../../contexts/ThemeContext";
 import { getProfileAvatarUrl, getProfileDisplayName, getProfileEmail } from "../../lib/profileIdentity";
 import LanguageSwitcher from "../LanguageSwitcher";
+import UserAvatar from "../UserAvatar";
 import type { ContributorStats } from "../../types/contributor";
 
 interface ProfileViewProps {
@@ -69,10 +70,7 @@ export default function ProfileView({ stats, onViewHistory, onReplayOnboarding }
 
             {/* Header Profile Card */}
             <View style={styles.profileHeader}>
-                <Image
-                    source={{ uri: avatarUrl || "https://i.pravatar.cc/150?img=12" }}
-                    style={styles.avatarLarge}
-                />
+                <UserAvatar uri={avatarUrl} name={displayName} style={styles.avatarLarge} />
                 <View style={styles.profileInfo}>
                     <Text style={[styles.userName, { color: colors.text }]}>{displayName || 'Loading profile...'}</Text>
                     {!!displayEmail && (

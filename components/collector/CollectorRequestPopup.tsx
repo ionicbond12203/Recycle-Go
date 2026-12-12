@@ -1,9 +1,10 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import React from 'react';
-import { Image, Text, TouchableOpacity, View, type PanResponderInstance } from 'react-native';
+import { Text, TouchableOpacity, View, type PanResponderInstance } from 'react-native';
 import type { ThemeColors } from '../../constants/Colors';
 import type { Job } from '../../types';
 import type { AlgorithmMode } from '../../types/collector';
+import UserAvatar from '../UserAvatar';
 import { collectorHomeStyles as styles } from './collectorHomeStyles';
 
 /** 1 -> "1st", 2 -> "2nd", 3 -> "3rd", 11 -> "11th", 22 -> "22nd". */
@@ -35,7 +36,11 @@ interface CollectorRequestPopupProps {
   onAddToQueue: () => void;
   onStartRoute: () => void;
   onAcceptJob: (job: Job) => void;
-  onDeclineJob: () => void;
+  /** Deselect this contributor; the route queue is kept. */
+  onClose: () => void;
+  onRemoveFromQueue: () => void;
+  /** Reopen the contributor list; omitted when there is no list to show. */
+  onShowList?: () => void;
 }
 
 export default function CollectorRequestPopup({
@@ -59,9 +64,16 @@ export default function CollectorRequestPopup({
   onAddToQueue,
   onStartRoute,
   onAcceptJob,
-  onDeclineJob,
+  onClose,
+  onRemoveFromQueue,
+  onShowList,
 }: CollectorRequestPopupProps) {
-  const routeStopCount = activeQueue.length + (activeQueue.some((job: Job) => job.id === activeJob.id) ? 0 : 1);
+  const queueIndex = activeQueue.findIndex((job: Job) => job.id === activeJob.id);
+  const isQueued = queueIndex >= 0;
+  const routeStopCount = activeQueue.length + (isQueued ? 0 : 1);
+  // Queued: this contributor's position in the route. Not queued yet: the stop it would become.
+  const stopNumber = isQueued ? queueIndex + 1 : routeStopCount;
+  const footerLinkStyle = { color: colors.textSecondary, fontWeight: '700' as const, fontSize: 13 };
 
   return (
     <View style={[
@@ -74,8 +86,9 @@ export default function CollectorRequestPopup({
     ]}>
       <View style={styles.requestHeader}>
         <TouchableOpacity onPress={onShowDetail}>
-          <Image
-            source={{ uri: activeJob.contributorAvatar || "https://i.pravatar.cc/150?u=default" }}
+          <UserAvatar
+            uri={activeJob.contributorAvatar}
+            name={activeJob.contributorName}
             style={[styles.requestAvatar, { borderColor: isDark ? '#10B981' : '#F1F5F9' }]}
           />
         </TouchableOpacity>
@@ -86,7 +99,7 @@ export default function CollectorRequestPopup({
           </Text>
         </View>
         <View style={[styles.queueBadge, { backgroundColor: isDark ? 'rgba(16,185,129,0.2)' : '#F0FDF4' }]}>
-          <Text style={[styles.queueText, { color: colors.primary }]}>{toOrdinal(routeStopCount)} Stop</Text>
+          <Text style={[styles.queueText, { color: colors.primary }]}>{toOrdinal(stopNumber)} Stop</Text>
         </View>
       </View>
 
@@ -131,10 +144,17 @@ export default function CollectorRequestPopup({
 
       <View style={styles.requestButtons}>
         <TouchableOpacity
-          style={[styles.acceptButton, { backgroundColor: isDark ? 'rgba(16,185,129,0.15)' : '#DEF7EC', borderWidth: 1, borderColor: colors.primary }]}
+          style={[
+            styles.acceptButton,
+            { backgroundColor: isDark ? 'rgba(16,185,129,0.15)' : '#DEF7EC', borderWidth: 1, borderColor: colors.primary },
+            isQueued && { opacity: 0.6 },
+          ]}
           onPress={onAddToQueue}
+          disabled={isQueued}
         >
-          <Text style={[styles.buttonText, { color: isDark ? colors.primary : '#065F46' }]}>+ Queue Post</Text>
+          <Text style={[styles.buttonText, { color: isDark ? colors.primary : '#065F46' }]}>
+            {isQueued ? '✓ In Route' : '+ Queue Post'}
+          </Text>
         </TouchableOpacity>
 
         {activeQueue.length > 0 ? (
@@ -147,9 +167,24 @@ export default function CollectorRequestPopup({
           </TouchableOpacity>
         )}
       </View>
-      <TouchableOpacity onPress={onDeclineJob} style={{ alignSelf: 'center', marginTop: 15 }}>
-        <Text style={{ color: colors.error, fontWeight: '700', fontSize: 13 }}>{t('common.cancel').toUpperCase()}</Text>
-      </TouchableOpacity>
+      <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 22, marginTop: 15 }}>
+        {onShowList && (
+          <TouchableOpacity onPress={onShowList} hitSlop={8}>
+            <Text style={footerLinkStyle}>LIST</Text>
+          </TouchableOpacity>
+        )}
+        <TouchableOpacity onPress={onShowDetail} hitSlop={8}>
+          <Text style={footerLinkStyle}>DETAILS</Text>
+        </TouchableOpacity>
+        {isQueued && (
+          <TouchableOpacity onPress={onRemoveFromQueue} hitSlop={8}>
+            <Text style={[footerLinkStyle, { color: colors.error }]}>REMOVE</Text>
+          </TouchableOpacity>
+        )}
+        <TouchableOpacity onPress={onClose} hitSlop={8}>
+          <Text style={footerLinkStyle}>{t('common.close').toUpperCase()}</Text>
+        </TouchableOpacity>
+      </View>
     </View>
   );
 }

@@ -198,7 +198,49 @@ export default function ContributorPage() {
   const handleRequestPickup = useCallback(async () => {
     const requestCreated = await requestPickup();
     if (requestCreated) clearCart();
+    return requestCreated;
   }, [clearCart, requestPickup]);
+
+  const handleAgentRequestPickup = useCallback(() => {
+    setIsEcoBotOpen(false);
+
+    if (isGuest || !user) {
+      promptGuestSignIn();
+      return;
+    }
+
+    if (isActive || currentCollectorId) {
+      setCurrentScreen('tracking');
+      return;
+    }
+
+    if (cart.length === 0) {
+      Alert.alert(
+        t('cart.emptyTitle'),
+        t('cart.emptyDesc'),
+        [
+          { text: t('common.cancel'), style: 'cancel' },
+          { text: t('cart.startScanning'), onPress: startScanning },
+        ],
+      );
+      return;
+    }
+
+    Alert.alert(
+      t('tracking.confirmPickup'),
+      `${cart.length} ${t('cart.items')} · ${t('tracking.shareInstruction')}`,
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('actions.submitRequest'),
+          onPress: async () => {
+            const requestCreated = await handleRequestPickup();
+            if (requestCreated) setCurrentScreen('tracking');
+          },
+        },
+      ],
+    );
+  }, [cart.length, currentCollectorId, handleRequestPickup, isActive, isGuest, promptGuestSignIn, startScanning, t, user]);
 
   const handleCallCollector = useCallback(() => {
     if (collectorPhone) {
@@ -249,8 +291,8 @@ export default function ContributorPage() {
               setCurrentScreen('tracking');
               return;
             }
-            await handleRequestPickup();
-            setCurrentScreen('tracking');
+            const requestCreated = await handleRequestPickup();
+            if (requestCreated) setCurrentScreen('tracking');
           }}
           onBack={() => setCurrentScreen('home')}
         />
@@ -344,6 +386,8 @@ export default function ContributorPage() {
         visible={isEcoBotOpen}
         onClose={() => setIsEcoBotOpen(false)}
         userStats={globalStats}
+        cartItemCount={cart.length}
+        isPickupActive={isActive || !!currentCollectorId}
         onScan={() => {
           setIsEcoBotOpen(false);
           startScanning();
@@ -360,6 +404,7 @@ export default function ContributorPage() {
           setIsEcoBotOpen(false);
           setCurrentScreen('tracking');
         }}
+        onRequestPickup={handleAgentRequestPickup}
       />
 
       <ManualItemEntryModal

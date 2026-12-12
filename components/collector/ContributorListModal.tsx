@@ -1,8 +1,9 @@
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import React from 'react';
-import { FlatList, Image, Modal, Text, TouchableOpacity, View } from 'react-native';
+import { FlatList, Modal, Pressable, Text, TouchableOpacity, View } from 'react-native';
 import type { ThemeColors } from '../../constants/Colors';
 import type { Job } from '../../types';
+import UserAvatar from '../UserAvatar';
 import { collectorHomeStyles as styles } from './collectorHomeStyles';
 
 interface ContributorListModalProps {
@@ -10,8 +11,11 @@ interface ContributorListModalProps {
   colors: ThemeColors;
   isDark: boolean;
   availableJobs: Job[];
+  activeQueue: Job[];
   onClose: () => void;
   onSelectContributor: (job: Job) => void;
+  onToggleQueue: (job: Job) => void;
+  onAddAll: () => void;
 }
 
 export default function ContributorListModal({
@@ -19,9 +23,15 @@ export default function ContributorListModal({
   colors,
   isDark,
   availableJobs,
+  activeQueue,
   onClose,
   onSelectContributor,
+  onToggleQueue,
+  onAddAll,
 }: ContributorListModalProps) {
+  const queuedIds = new Set(activeQueue.map((job) => job.id));
+  const unqueuedCount = availableJobs.filter((job) => !queuedIds.has(job.id)).length;
+
   return (
     <Modal
       visible={visible}
@@ -30,11 +40,14 @@ export default function ContributorListModal({
       onRequestClose={onClose}
     >
       <View style={styles.contributorModalOverlay}>
+        {/* Tapping the visible map area closes the list; results stay on the map. */}
+        <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Close list and view map" />
         <View style={[styles.contributorModalContent, { backgroundColor: isDark ? '#1E1E1E' : '#FFF' }]}>
           <View style={styles.contributorModalHeader}>
             <Text style={[styles.contributorModalTitle, { color: colors.text }]}>Available Contributors</Text>
             <Text style={[styles.contributorModalSubtitle, { color: colors.textSecondary }]}>
               {availableJobs.length} contributor{availableJobs.length !== 1 ? 's' : ''} found nearby
+              {queuedIds.size > 0 ? ` · ${queuedIds.size} in route` : ''}
             </Text>
           </View>
 
@@ -49,40 +62,73 @@ export default function ContributorListModal({
             data={availableJobs}
             keyExtractor={(item) => item.id}
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.contributorListContent}
-            renderItem={({ item, index }) => (
-              <TouchableOpacity
-                style={[styles.contributorItem, { backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#F8FAFC', borderColor: colors.border }]}
-                onPress={() => onSelectContributor(item)}
-                activeOpacity={0.7}
-              >
-                <View style={styles.contributorItemLeft}>
-                  <Image
-                    source={{ uri: item.contributorAvatar || "https://i.pravatar.cc/150?u=default" }}
-                    style={styles.contributorAvatar}
-                  />
-                  <View style={styles.contributorInfo}>
-                    <Text style={[styles.contributorName, { color: colors.text }]} numberOfLines={1}>
-                      {item.contributorName}
-                    </Text>
-                    <Text style={[styles.contributorAddress, { color: colors.textSecondary }]} numberOfLines={1}>
-                      {item.address}
-                    </Text>
-                    <View style={styles.contributorTags}>
-                      <View style={[styles.distanceTag, { backgroundColor: isDark ? 'rgba(16,185,129,0.2)' : '#DCFCE7' }]}>
-                        <MaterialCommunityIcons name="map-marker" size={12} color={colors.primary} />
-                        <Text style={[styles.distanceTagText, { color: colors.primary }]}>{item.distanceLabel}</Text>
+            style={{ flexShrink: 1 }}
+            contentContainerStyle={[styles.contributorListContent, { paddingBottom: 8 }]}
+            renderItem={({ item, index }) => {
+              const isQueued = queuedIds.has(item.id);
+              return (
+                <TouchableOpacity
+                  style={[
+                    styles.contributorItem,
+                    { backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#F8FAFC', borderColor: isQueued ? colors.primary : colors.border },
+                  ]}
+                  onPress={() => onSelectContributor(item)}
+                  activeOpacity={0.7}
+                >
+                  <View style={styles.contributorItemLeft}>
+                    <UserAvatar uri={item.contributorAvatar} name={item.contributorName} style={styles.contributorAvatar} />
+                    <View style={styles.contributorInfo}>
+                      <Text style={[styles.contributorName, { color: colors.text }]} numberOfLines={1}>
+                        {item.contributorName}
+                      </Text>
+                      <Text style={[styles.contributorAddress, { color: colors.textSecondary }]} numberOfLines={1}>
+                        {item.address}
+                      </Text>
+                      <View style={styles.contributorTags}>
+                        <View style={[styles.distanceTag, { backgroundColor: isDark ? 'rgba(16,185,129,0.2)' : '#DCFCE7' }]}>
+                          <MaterialCommunityIcons name="map-marker" size={12} color={colors.primary} />
+                          <Text style={[styles.distanceTagText, { color: colors.primary }]}>{item.distanceLabel}</Text>
+                        </View>
                       </View>
                     </View>
                   </View>
-                </View>
-                <View style={styles.contributorItemRight}>
-                  <Text style={[styles.contributorIndex, { color: colors.textSecondary }]}>#{index + 1}</Text>
-                  <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
-                </View>
-              </TouchableOpacity>
-            )}
+                  <View style={styles.contributorItemRight}>
+                    <Text style={[styles.contributorIndex, { color: colors.textSecondary }]}>#{index + 1}</Text>
+                    <TouchableOpacity
+                      onPress={() => onToggleQueue(item)}
+                      hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                      accessibilityLabel={isQueued ? 'Remove from route' : 'Add to route'}
+                    >
+                      <Ionicons
+                        name={isQueued ? 'checkmark-circle' : 'add-circle-outline'}
+                        size={30}
+                        color={colors.primary}
+                      />
+                    </TouchableOpacity>
+                  </View>
+                </TouchableOpacity>
+              );
+            }}
           />
+
+          {availableJobs.length > 0 && (
+            <TouchableOpacity
+              onPress={unqueuedCount > 0 ? onAddAll : onClose}
+              style={{
+                marginHorizontal: 20,
+                marginTop: 8,
+                marginBottom: 20,
+                paddingVertical: 14,
+                borderRadius: 14,
+                alignItems: 'center',
+                backgroundColor: colors.primary,
+              }}
+            >
+              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>
+                {unqueuedCount > 0 ? `Add all to route (${unqueuedCount})` : 'Done'}
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
       </View>
     </Modal>

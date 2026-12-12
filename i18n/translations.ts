@@ -287,6 +287,7 @@ export const translations = {
         },
         common: {
             cancel: "Cancel",
+            close: "Close",
             error: "Error",
             success: "Success",
             loading: "Loading...",
@@ -435,6 +436,7 @@ export const translations = {
         },
         common: {
             cancel: "取消",
+            close: "关闭",
             error: "错误",
             success: "成功",
             loading: "加载中...",
@@ -816,6 +818,7 @@ export const translations = {
         },
         common: {
             cancel: "Batal",
+            close: "Tutup",
             error: "Ralat",
             success: "Berjaya",
             loading: "Memuatkan...",

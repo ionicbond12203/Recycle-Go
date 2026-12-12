@@ -4,6 +4,7 @@ import {
     fetchGoogleGenerativeVision,
     fetchGoogleVision,
 } from './googleApiCostGuard';
+import { normalizeAIClassification, parseAIClassificationJson } from './materialMapper';
 
 const GOOGLE_CLOUD_VISION_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY!;
 
@@ -116,17 +117,10 @@ Return a JSON object with the exact keys:
                 const data = await response.json();
                 const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
                 if (text) {
-                    const result = JSON.parse(text);
+                    const parsed = parseAIClassificationJson(text);
+                    const result = normalizeAIClassification(parsed);
                     console.log(`Successfully classified image using Gemini model: ${model}`);
-                    return {
-                        material: result.material || "General Waste",
-                        points: typeof result.points === 'number' ? result.points : 0,
-                        co2: typeof result.co2 === 'number' ? result.co2 : 0,
-                        name: result.name || "Unidentified Item",
-                        recyclable: typeof result.recyclable === 'boolean' ? result.recyclable : false,
-                        labels: Array.isArray(result.labels) ? result.labels : [],
-                        instruction: result.instruction || ""
-                    };
+                    return result;
                 }
             } else {
                 console.warn(`Gemini model ${model} returned error status: ${response.status}`);
