@@ -52,18 +52,14 @@ export function TripInProgressPanel({
   );
 }
 
-export function SearchingPanel({ bottomInset }: { bottomInset: number }) {
+export function SearchingPanel({ bottomInset, planning }: { bottomInset: number; planning: boolean }) {
   return (
     <View style={[styles.searchingPanel, { paddingBottom: bottomInset + 20 }]}>
       <View style={styles.searchingRow}>
         <ActivityIndicator size="large" color="#38761D" style={{ marginRight: 20 }} />
         <View style={{ flex: 1 }}>
-          <Text style={styles.searchingTitle}>Searching...</Text>
-          <Text style={styles.searchingSub}>Finding contributors</Text>
-        </View>
-        <View style={styles.estimatedBadge}>
-          <Text style={styles.estimatedLabel}>ESTIMATED</Text>
-          <Text style={styles.estimatedTime}>~ 4 min</Text>
+          <Text style={styles.searchingTitle}>{planning ? 'Preparing route…' : 'Finding pickups…'}</Text>
+          <Text style={styles.searchingSub}>{planning ? 'Checking availability' : 'Checking within 10 km of your location'}</Text>
         </View>
       </View>
     </View>

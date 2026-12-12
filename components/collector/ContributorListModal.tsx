@@ -29,6 +29,7 @@ export default function ContributorListModal({
   onToggleQueue,
   onAddAll,
 }: ContributorListModalProps) {
+  const [expanded, setExpanded] = React.useState(false);
   const queuedIds = new Set(activeQueue.map((job) => job.id));
   const unqueuedCount = availableJobs.filter((job) => !queuedIds.has(job.id)).length;
 
@@ -42,14 +43,15 @@ export default function ContributorListModal({
       <View style={styles.contributorModalOverlay}>
         {/* Tapping the visible map area closes the list; results stay on the map. */}
         <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Close list and view map" />
-        <View style={[styles.contributorModalContent, { backgroundColor: isDark ? '#1E1E1E' : '#FFF' }]}>
-          <View style={styles.contributorModalHeader}>
+        <View style={[styles.contributorModalContent, { maxHeight: expanded ? '88%' : '55%', backgroundColor: isDark ? '#1E1E1E' : '#FFF' }]}>
+          <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(value => !value)} style={[styles.contributorModalHeader, { paddingRight: 58 }]}>
+            <Ionicons style={{ alignSelf: 'center' }} name={expanded ? 'chevron-down' : 'chevron-up'} color={colors.textSecondary} size={18} />
             <Text style={[styles.contributorModalTitle, { color: colors.text }]}>Available Contributors</Text>
             <Text style={[styles.contributorModalSubtitle, { color: colors.textSecondary }]}>
               {availableJobs.length} contributor{availableJobs.length !== 1 ? 's' : ''} found nearby
               {queuedIds.size > 0 ? ` · ${queuedIds.size} in route` : ''}
             </Text>
-          </View>
+          </TouchableOpacity>
 
           <TouchableOpacity
             style={styles.contributorModalClose}
@@ -64,7 +66,7 @@ export default function ContributorListModal({
             showsVerticalScrollIndicator={false}
             style={{ flexShrink: 1 }}
             contentContainerStyle={[styles.contributorListContent, { paddingBottom: 8 }]}
-            renderItem={({ item, index }) => {
+            renderItem={({ item }) => {
               const isQueued = queuedIds.has(item.id);
               return (
                 <TouchableOpacity
@@ -93,7 +95,7 @@ export default function ContributorListModal({
                     </View>
                   </View>
                   <View style={styles.contributorItemRight}>
-                    <Text style={[styles.contributorIndex, { color: colors.textSecondary }]}>#{index + 1}</Text>
+                    <Text style={[styles.contributorIndex, { color: colors.textSecondary }]}>{isQueued ? '#' + (activeQueue.findIndex(job => job.id === item.id) + 1) : ''}</Text>
                     <TouchableOpacity
                       onPress={() => onToggleQueue(item)}
                       hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}

@@ -5,11 +5,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Alert, AppState, AppStateStatus, Dimensions, Linking, Text, TouchableOpacity, View } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import MapView, { type MapMarker } from 'react-native-maps';
-import {
-  useSharedValue,
-  withRepeat,
-  withTiming
-} from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import CollectorMapLayer from '../../components/collector/CollectorMapLayer';
 import { InternalDrivingOverlay, NavigationOverviewPanel } from '../../components/collector/CollectorNavigationPanels';
@@ -144,6 +139,8 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   const [showDetailModal, setShowDetailModal] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [nearbyChoices, setNearbyChoices] = useState<string[]>([]);
+  const listedJobs = nearbyChoices.length ? availableJobs.filter(job => nearbyChoices.includes(job.id)) : availableJobs;
   const [showContributorListModal, setShowContributorListModal] = useState(false);
 
   /** Calculated route metrics (distance/duration) from Directions API. */
@@ -301,16 +298,26 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     },
   });
 
-  // --- Animation Refs ---
-  const pulseValue = useSharedValue(0);
-
+  const [heading, setHeading] = useState(0);
+  const [previewHeight, setPreviewHeight] = useState(0);
+  const [overviewHeight, setOverviewHeight] = useState(0);
+  const panelHeight = appState === 'navigating' ? overviewHeight : 120 + insets.bottom + (activeJob ? previewHeight : 76);
+  const fitPoints = useRef<Job[]>([]);
+  fitPoints.current = appState === 'navigating' && showFullQueueRoute ? activeQueue
+    : activeJob ? [activeJob] : availableJobs;
+  const focusId = activeJob?.id;
   useEffect(() => {
-    pulseValue.value = withRepeat(
-      withTiming(1, { duration: 2000 }),
-      -1,
-      false
-    );
-  }, [pulseValue]);
+    if (appState !== 'request_received' && appState !== 'navigating') return;
+    const frame = requestAnimationFrame(() => {
+      const points = fitPoints.current;
+      if (!points.length) return;
+      mapRef.current?.fitToCoordinates(
+        [latestDriverLocationRef.current, ...points.map(({ latitude, longitude }) => ({ latitude, longitude }))],
+        { edgePadding: { top: 88, right: 84, bottom: 44, left: 44 }, animated: true }
+      );
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [appState, focusId, panelHeight, showFullQueueRoute]);
 
   // --- AppState tracking ---
   /** Tracks if app is returning from background to defer heavy operations */
@@ -490,6 +497,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     if (delta > 180) delta -= 360;
     if (delta < -180) delta += 360;
     smoothedHeadingRef.current = (smoothedHeadingRef.current + delta * 0.25 + 360) % 360;
+    setHeading(smoothedHeadingRef.current);
     return smoothedHeadingRef.current;
   };
 
@@ -612,6 +620,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     const sub = await Location.watchPositionAsync(
       { accuracy: Location.Accuracy.High, distanceInterval: 10 },
       (newLocation) => {
+        smoothHeading(newLocation.coords.heading);
         const { latitude, longitude } = newLocation.coords;
         const coordinate = { latitude, longitude };
         const now = Date.now();
@@ -705,13 +714,18 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     if (!ready || appState !== 'idle' || routeCalculationInFlightRef.current) return;
     routeCalculationInFlightRef.current = true;
     setAppState('searching');
+    const offerRetry = (title: string, message: string) => Alert.alert(title, message, [
+      { text: 'Close' }, { text: 'Retry', onPress: () => void handleSearchNow() },
+    ]);
 
     // 1. Get Current Location first
     let freshRegion = region;
     try {
       const { status } = await Location.getForegroundPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert("Permission Denied", "Location permission is required to find jobs.");
+        Alert.alert('Location permission needed', 'Allow location access to find pickups.', [
+          { text: 'Cancel' }, { text: 'Settings', onPress: () => void Linking.openSettings() },
+        ]);
         setAppState('idle');
         routeCalculationInFlightRef.current = false;
         return;
@@ -724,6 +738,8 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         latitudeDelta: 0.05,
         longitudeDelta: 0.05
       };
+      setPermission(true);
+      smoothHeading(location.coords.heading);
       const freshCoordinate = { latitude: freshRegion.latitude, longitude: freshRegion.longitude };
       latestDriverLocationRef.current = freshCoordinate;
       setDriverLocation(freshCoordinate);
@@ -737,7 +753,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     } catch (e) {
       console.log("Location Error:", e);
       routeCalculationInFlightRef.current = false;
-      Alert.alert("Location Error", "Could not determine your location.");
+      offerRetry('Location unavailable', 'Check GPS and your connection, then try again.');
       setAppState('idle');
       return;
     }
@@ -749,7 +765,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       }));
 
       if (processedJobs.length === 0) {
-        Alert.alert("No jobs nearby", "There are no active contributors within 10 km.");
+        offerRetry("No jobs nearby", "There are no active contributors within 10 km.");
         setAppState('idle');
         return;
       }
@@ -766,7 +782,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
 
     } catch (err: unknown) {
       console.error("Search Error:", err);
-      Alert.alert("Error", err instanceof Error ? err.message : "Failed to search for jobs.");
+      offerRetry('Could not load pickups', 'Check your connection and try again.');
       setAppState('idle');
     } finally {
       routeCalculationInFlightRef.current = false;
@@ -775,6 +791,13 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
 
   // Tapping a marker selects it in the request popup; item details open from the popup.
   const handleMarkerPress = (job: Job) => {
+    const neighbours = availableJobs.filter(other =>
+      getHaversineDistance(job.latitude, job.longitude, other.latitude, other.longitude) < 30);
+    if (neighbours.length > 1) {
+      setNearbyChoices(neighbours.map(item => item.id));
+      setShowContributorListModal(true);
+      return;
+    }
     setActiveJob(job);
     setRouteInfo(null);
     if (job.address === "Tap to view address") resolveAddressForJob(job);
@@ -832,16 +855,11 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   };
 
   const handleAddAllFromList = () => {
-    const added = addJobsToQueue(availableJobs);
+    const added = addJobsToQueue(listedJobs);
+    setNearbyChoices([]);
     setShowContributorListModal(false);
     const queue = [...activeQueue, ...added];
     if (!activeJob && queue.length > 0) setActiveJob(queue[0]);
-    if (mapRef.current && queue.length > 0) {
-      mapRef.current.fitToCoordinates(
-        [latestDriverLocationRef.current, ...queue.map((j: Job) => ({ latitude: j.latitude, longitude: j.longitude }))],
-        { edgePadding: { top: 100, right: 50, bottom: 320, left: 50 }, animated: true }
-      );
-    }
   };
 
   /** Deselect the current contributor but keep the search results and route queue. */
@@ -952,11 +970,6 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       routeCalculationInFlightRef.current = false;
     }
 
-    const visible = continuing ? queue.slice(0, 1) : queue;
-    mapRef.current?.fitToCoordinates(
-      [latestDriverLocationRef.current, ...visible.map(({ latitude, longitude }) => ({ latitude, longitude }))],
-      { edgePadding: { top: 100, right: 50, bottom: 250, left: 50 }, animated: true }
-    );
   };
 
   const handleStartRoute = () => startRoute(routeSelection(activeQueue, activeJob));
@@ -979,14 +992,9 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
    * the collector and the selected contributor.
    */
   const handleSelectContributor = (job: Job) => {
+    setNearbyChoices([]);
     setShowContributorListModal(false);
     setActiveJob(job);
-    if (mapRef.current) {
-      mapRef.current.fitToCoordinates(
-        [latestDriverLocationRef.current, { latitude: job.latitude, longitude: job.longitude }],
-        { edgePadding: { top: 100, right: 50, bottom: 300, left: 50 }, animated: true }
-      );
-    }
   };
 
   const openMapsNavigation = () => {
@@ -1095,9 +1103,9 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         availableJobs={availableJobs}
         activeQueue={activeQueue}
         completedStops={completedStops}
-        routeInfo={routeInfo}
         algorithmMode={algorithmMode}
-        pulseValue={pulseValue}
+        heading={heading}
+        panelHeight={panelHeight}
         googleMapsApiKey={GOOGLE_MAPS_API_KEY}
         showFullQueueRoute={showFullQueueRoute}
         onMarkerPress={handleMarkerPress}
@@ -1153,10 +1161,10 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
           visible={showContributorListModal}
           colors={colors}
         isDark={isDark}
-        availableJobs={availableJobs}
+        availableJobs={listedJobs}
         activeQueue={activeQueue}
         // Closing the list only hides it; markers stay and the bottom bar can reopen it.
-        onClose={() => setShowContributorListModal(false)}
+        onClose={() => { setNearbyChoices([]); setShowContributorListModal(false); }}
         onSelectContributor={handleSelectContributor}
         onToggleQueue={handleToggleQueueFromList}
         onAddAll={handleAddAllFromList}
@@ -1238,9 +1246,10 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
           </TouchableOpacity>
         </View>
       )}
-      {appState === 'searching' && <SearchingPanel bottomInset={insets.bottom} />}
+      {appState === 'searching' && <SearchingPanel planning={!!activeJob || activeQueue.length > 0} bottomInset={insets.bottom} />}
       {appState === 'request_received' && activeJob && (
         <CollectorRequestPopup
+          onHeight={setPreviewHeight}
           colors={colors}
           isDark={isDark}
           bottom={120 + insets.bottom}
@@ -1318,6 +1327,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       )}
       {appState === 'navigating' && activeJob && (
         <NavigationOverviewPanel
+          onHeight={setOverviewHeight}
           bottomInset={insets.bottom}
           colors={colors}
           isDark={isDark}

@@ -3,11 +3,6 @@ import * as Haptics from 'expo-haptics';
 import React from 'react';
 import { Text, View } from 'react-native';
 import MapView, { MapMarker, Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
-import Animated, {
-  interpolate,
-  type SharedValue,
-  useAnimatedStyle,
-} from 'react-native-reanimated';
 import type { ThemeColors } from '../../constants/Colors';
 import GuardedDirectionsPolyline from '../maps/GuardedDirectionsPolyline';
 import type { RouteMetrics } from '../../lib/algorithms';
@@ -17,69 +12,27 @@ import type { CollectorAppState, Job, MapType } from '../../types';
 import type { AlgorithmMode, Coordinate, NavigationMode } from '../../types/collector';
 import { collectorHomeStyles as styles } from './collectorHomeStyles';
 
-interface AnimatedMarkerProps {
-  job: Job;
-  isSelected: boolean;
-  isInQueue: boolean;
-  queueIndex: number;
-  markerDistanceText: string;
-  pulseValue: SharedValue<number>;
-  colors: ThemeColors;
-  onPress: (job: Job) => void;
-}
-
-const AnimatedMarker = React.memo(function AnimatedMarker({ job, isSelected, isInQueue, queueIndex, markerDistanceText, pulseValue, colors, onPress }: AnimatedMarkerProps) {
-  const animatedRingStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: interpolate(pulseValue.value, [0, 1], [1, 2.5]) }],
-    opacity: interpolate(pulseValue.value, [0, 0.5, 1], [0.6, 0.3, 0]),
-  }));
-
+function StopMarker({ job, index, selected, current, onPress }: {
+  job: Job; index: number; selected?: boolean; current?: boolean; onPress?: () => void;
+}) {
+  const color = current ? '#C2410C' : index ? '#047857' : '#475569';
   return (
     <Marker
       coordinate={{ latitude: job.latitude, longitude: job.longitude }}
-      onPress={() => onPress(job)}
+      title={onPress ? undefined : job.address}
+      accessibilityLabel={index ? `Stop ${index}, ${job.address}` : job.address}
+      zIndex={current || selected ? 5 : index ? 3 : 1}
+      onPress={onPress}
     >
-      <View style={{ alignItems: 'center', justifyContent: 'center' }}>
-        {!isInQueue && (
-          <Animated.View style={[
-            styles.pulseRing,
-            { borderColor: colors.primary },
-            animatedRingStyle
-          ]} />
-        )}
-
-        <View style={styles.distanceBadge}><Text style={styles.distanceText}>{markerDistanceText}</Text></View>
-
-        <View style={[
-          styles.jobMarkerContainer,
-          (isSelected || isInQueue) && { transform: [{ scale: 1.15 }] }
-        ]}>
-          <View style={[
-            styles.jobMarkerPin,
-            { backgroundColor: isInQueue ? '#4CAF50' : isSelected ? '#FF5722' : colors.primary },
-            (isSelected || isInQueue) && { borderWidth: 2, borderColor: '#FFF' }
-          ]}>
-            {isInQueue ? (
-              <Text style={{ color: '#fff', fontWeight: 'bold', fontSize: 12 }}>{queueIndex}</Text>
-            ) : (
-              <MaterialCommunityIcons name="recycle" size={18} color="#fff" />
-            )}
-          </View>
-          <View style={[
-            styles.pinPointer,
-            { borderTopColor: isInQueue ? '#4CAF50' : isSelected ? '#FF5722' : colors.primary }
-          ]} />
-        </View>
-
-        {!isInQueue && !isSelected && (
-          <View style={styles.tapHint}>
-            <Text style={styles.tapHintText}>TAP</Text>
-          </View>
-        )}
+      <View style={[styles.jobMarkerPin, { backgroundColor: color, borderColor: selected ? '#FBBF24' : '#FFF' }]}>
+        {current || !index
+          ? <MaterialCommunityIcons name={current ? 'flag' : 'recycle'} size={19} color="#FFF" />
+          : <Text style={{ color: '#FFF', fontWeight: '900' }}>{index}</Text>}
       </View>
+      <View style={[styles.pinPointer, { alignSelf: 'center', borderTopColor: color }]} />
     </Marker>
   );
-});
+}
 
 interface CollectorMapLayerProps {
   mapRef: React.RefObject<MapView | null>;
@@ -98,9 +51,9 @@ interface CollectorMapLayerProps {
   availableJobs: Job[];
   activeQueue: Job[];
   completedStops: number;
-  routeInfo: { distance: number; duration: number } | null;
   algorithmMode: AlgorithmMode;
-  pulseValue: SharedValue<number>;
+  heading: number;
+  panelHeight: number;
   googleMapsApiKey: string;
   showFullQueueRoute: boolean;
   onMarkerPress: (job: Job) => void;
@@ -188,9 +141,9 @@ export default function CollectorMapLayer({
   availableJobs,
   activeQueue,
   completedStops,
-  routeInfo,
   algorithmMode,
-  pulseValue,
+  heading,
+  panelHeight,
   googleMapsApiKey,
   showFullQueueRoute,
   onMarkerPress,
@@ -226,65 +179,40 @@ export default function CollectorMapLayer({
 
   return (
     <MapView
-      key={activeJob ? 'map-with-route' : 'map'}
       ref={mapRef}
-      style={[styles.map, arrived && { bottom: arrivalHeight }]}
+      style={[styles.map, { bottom: arrived ? arrivalHeight : appState === 'request_received' || appState === 'navigating' ? Math.min(panelHeight, height * 0.72) : 0 }]}
       onMapReady={focusPickup}
       mapType={mapType}
       provider={PROVIDER_GOOGLE}
       initialRegion={region}
-      showsUserLocation={permission}
+      showsUserLocation={permission && !activeJob && appState !== 'request_received'}
       showsCompass={false}
       showsMyLocationButton={false}
       // Keep the camera still when a marker is tapped so the next marker stays where it was.
       moveOnMarkerPress={false}
       mapPadding={{ top: appState === 'driving' && navigationMode === 'internal' ? height * 0.25 : 0, bottom: 0, left: 0, right: 0 }}
     >
-      <Marker ref={collectorMarkerRef} coordinate={driverLocation} title="You">
-        <View style={styles.truckIconContainer}><MaterialCommunityIcons name="truck" size={24} color="#fff" /></View>
-      </Marker>
-      {appState === 'request_received' && availableJobs.map((job: Job) => (
-        <AnimatedMarker
+      {permission && (activeJob || appState === 'request_received') && (
+        <Marker ref={collectorMarkerRef} coordinate={driverLocation} title="You" flat rotation={heading} anchor={{ x: 0.5, y: 0.5 }} zIndex={4}>
+          <View style={styles.truckIconContainer}><MaterialCommunityIcons name="navigation" size={22} color="#FFF" /></View>
+        </Marker>
+      )}
+      {appState === 'request_received' && availableJobs.map(job => (
+        <StopMarker
           key={job.id}
           job={job}
-          isSelected={activeJob?.id === job.id}
-          isInQueue={!!activeQueue.find((q: Job) => q.id === job.id)}
-          queueIndex={activeQueue.findIndex((q: Job) => q.id === job.id) + 1}
-          markerDistanceText={(activeJob?.id === job.id && routeInfo) ? `${(routeInfo.distance).toFixed(1)} km` : job.distanceLabel}
-          pulseValue={pulseValue}
-          colors={colors}
-          onPress={(j) => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            onMarkerPress(j);
+          selected={activeJob?.id === job.id}
+          index={activeQueue.findIndex(item => item.id === job.id) + 1}
+          onPress={() => {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            onMarkerPress(job);
           }}
         />
       ))}
-      {(appState === 'navigating' || appState === 'driving' || appState === 'arrived') && activeQueue.length > 0 && activeQueue.map((job: Job, index: number) => {
-        const isCurrent = activeJob?.id === job.id;
-        return (
-          <Marker
-            key={job.id}
-            coordinate={{ latitude: job.latitude, longitude: job.longitude }}
-            title={job.address || `Stop ${completedStops + index + 1}`}
-          >
-            <View style={[
-              styles.jobMarker,
-              isCurrent ? { backgroundColor: colors.primary } : { backgroundColor: '#777777', transform: [{ scale: 0.85 }] }
-            ]}>
-              {isCurrent ? (
-                <MaterialCommunityIcons name="recycle" size={20} color="#fff" />
-              ) : (
-                <Text style={{ color: '#fff', fontSize: 10, fontWeight: 'bold' }}>{completedStops + index + 1}</Text>
-              )}
-            </View>
-          </Marker>
-        );
-      })}
-      {(appState === 'navigating' || appState === 'driving' || appState === 'arrived') && activeQueue.length === 0 && activeJob && (
-        <Marker coordinate={{ latitude: activeJob.latitude, longitude: activeJob.longitude }} title="Pickup">
-          <View style={styles.jobMarker}><MaterialCommunityIcons name="recycle" size={20} color="#fff" /></View>
-        </Marker>
-      )}
+      {(appState === 'navigating' || appState === 'driving' || arrived) &&
+        activeQueue.map((job, index) => (
+          <StopMarker key={job.id} job={job} index={completedStops + index + 1} current={activeJob?.id === job.id} />
+        ))}
       {(appState === 'navigating' || appState === 'driving' || appState === 'arrived') && activeJob && algorithmMode === 'green' && routeStops.length > 0 && (
         <GreenRoutePolyline
           routeKey={routeKey}

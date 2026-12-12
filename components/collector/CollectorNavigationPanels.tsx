@@ -14,6 +14,7 @@ interface RouteInfo {
 }
 
 interface NavigationOverviewPanelProps {
+  onHeight: (height: number) => void;
   bottomInset: number;
   colors: ThemeColors;
   isDark: boolean;
@@ -31,6 +32,7 @@ interface NavigationOverviewPanelProps {
 }
 
 export function NavigationOverviewPanel({
+  onHeight,
   bottomInset,
   colors,
   isDark,
@@ -53,7 +55,7 @@ export function NavigationOverviewPanel({
     : 0;
 
   return (
-    <View style={[styles.navPanel, { paddingBottom: bottomInset + 10, backgroundColor: isDark ? 'rgba(30,30,30,0.95)' : '#FFF' }]}>
+    <View onLayout={event => onHeight(event.nativeEvent.layout.height)} style={[styles.navPanel, { paddingBottom: bottomInset + 10, backgroundColor: isDark ? 'rgba(30,30,30,0.95)' : '#FFF' }]}>
       <View style={styles.dragHandle} />
       <View style={styles.navHeader}>
         <UserAvatar uri={activeJob.contributorAvatar} name={activeJob.contributorName} style={styles.navAvatar} />

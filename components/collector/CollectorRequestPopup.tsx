@@ -18,6 +18,7 @@ function toOrdinal(n: number): string {
 interface CollectorRequestPopupProps {
   colors: ThemeColors;
   isDark: boolean;
+  onHeight: (height: number) => void;
   bottom: number;
   activeJob: Job;
   activeQueue: Job[];
@@ -45,6 +46,7 @@ interface CollectorRequestPopupProps {
 export default function CollectorRequestPopup({
   colors,
   isDark,
+  onHeight,
   bottom,
   activeJob,
   activeQueue,
@@ -74,7 +76,7 @@ export default function CollectorRequestPopup({
   const footerLinkStyle = { color: colors.textSecondary, fontWeight: '700' as const, fontSize: 13 };
 
   return (
-    <View style={[
+    <View onLayout={event => onHeight(event.nativeEvent.layout.height)} style={[
       styles.requestCard,
       {
         bottom,
