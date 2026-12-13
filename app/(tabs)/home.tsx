@@ -62,9 +62,10 @@ import type { AlgorithmMode, DirectionsLeg, Coordinate, NavigationMode, NextTurn
 // --- Configuration ---
 /** Google Maps API Key from environment variables. Essential for MapView and Directions API. */
 const GOOGLE_MAPS_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY!;
-const awaitingDirections: NextTurn = {
+type TurnState = Omit<NextTurn, 'subInstruction'> & { hint: 'finding' | 'toPickup' | 'toTurn' };
+const awaitingDirections: TurnState = {
   instruction: '',
-  subInstruction: '',
+  hint: 'finding',
   distance: '',
   icon: 'navigation',
 };
@@ -194,7 +195,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
 
   // --- Driving UI State ---
   /** Stores the next navigation instruction to display to the driver. */
-  const [nextTurn, setNextTurn] = useState<NextTurn>(awaitingDirections);
+  const [nextTurn, setNextTurn] = useState<TurnState>(awaitingDirections);
 
   const [routeMetrics, setRouteMetrics] = useState<RouteMetrics | null>(null);
   const handleRouteMetricsReady = React.useCallback((newMetrics: RouteMetrics) => {
@@ -504,7 +505,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     setNextTurn({
       instruction: stripHtml(step.html_instructions),
       distance: next.turnMeters >= 1000 ? (next.turnMeters / 1000).toFixed(1) + ' km' : next.turnMeters + ' m',
-      subInstruction: next.index === steps.length - 1 ? copy('toPickup') : copy('toTurn'),
+      hint: next.index === steps.length - 1 ? 'toPickup' : 'toTurn',
       icon: getIconForManeuver(step.maneuver),
     });
     if (Number.isFinite(next.duration)) setRouteInfo({ distance: next.distance, duration: next.duration });
@@ -1039,6 +1040,9 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     distance: routeInfo.distance + routeMetrics.distance / 1000,
     duration: routeInfo.duration + routeMetrics.duration / 60,
   } : null);
+  const sheetHeight = appState === 'arrived' ? arrivalHeight
+    : appState === 'navigating' || appState === 'request_received' ? panelHeight : 0;
+  const compactTools = sheetHeight > 0 && height - sheetHeight - insets.top < 310;
   const handleMapTypeToggle = () => setMapType((prev: MapType) => (prev === 'standard' ? 'satellite' : prev === 'satellite' ? 'hybrid' : 'standard'));
 
   return (
@@ -1164,7 +1168,8 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       />
 
       {/* Top Right Utility Buttons */}
-      <View style={[styles.topRightButtons, guiding ? { bottom: insets.bottom + 240, right: 14 } : { top: 60 + insets.top }]}>
+      <View style={[styles.topRightButtons, guiding ? { bottom: insets.bottom + 240, right: 14 }
+        : compactTools ? { top: insets.top + 10, flexDirection: 'row' } : { top: 60 + insets.top }]}>
         {appState !== 'driving' && (
           <>
             <TouchableOpacity style={[styles.floatingCircleBtn, { backgroundColor: colors.card }]} accessibilityLabel={copy('layers')} onPress={handleMapTypeToggle}>
@@ -1190,14 +1195,15 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
           {showSafetyTooltip && (
             <TouchableOpacity
               activeOpacity={0.9}
-              style={[styles.safetyTooltip, { backgroundColor: isDark ? colors.card : '#FFF' }]}
+              style={[styles.safetyTooltip, { backgroundColor: colors.card },
+                compactTools && { position: 'absolute', top: 54, right: 0, width: 190 }]}
               onPress={() => {
                 setShowSafetyTooltip(false);
                 setIsEcoBotOpen(true);
               }}
             >
               <Text style={[styles.safetyTooltipText, { color: colors.text }]}>{tooltipText}</Text>
-              <View style={[styles.tooltipArrow, { borderTopColor: isDark ? colors.card : '#FFF' }]} />
+              {!compactTools && <View style={[styles.tooltipArrow, { borderTopColor: colors.card }]} />}
             </TouchableOpacity>
           )}
 
@@ -1372,8 +1378,8 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
             { text: copy('keepDriving'), style: 'cancel' },
             { text: copy('exit'), onPress: () => setAppState('navigating') },
           ])}
-          nextTurn={routeFailed ? { ...awaitingDirections, instruction: copy('noRoute'), subInstruction: copy('update') } : nextTurn.instruction ? nextTurn : {
-            ...awaitingDirections, instruction: copy('directions'), subInstruction: copy('finding'),
+          nextTurn={routeFailed ? { ...awaitingDirections, instruction: copy('noRoute'), subInstruction: copy('update') } : {
+            ...nextTurn, instruction: nextTurn.instruction || copy('directions'), subInstruction: copy(nextTurn.hint),
           }}
           nextStepInstruction={routeStepsRef.current.length > currentStepIndexRef.current + 1
             ? stripHtml(routeStepsRef.current[currentStepIndexRef.current + 1].html_instructions || copy('arrive'))

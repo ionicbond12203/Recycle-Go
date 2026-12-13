@@ -1,5 +1,6 @@
 import { collectorStyles as ui } from './collectorStyles';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { useState } from 'react';
 import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet,
   Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -29,9 +30,12 @@ export default function WeightVerificationModal({
   const { t } = useLanguage();
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
+  const [focused, setFocused] = useState(false);
   const preview = reviewWeight(actualWeight, job.id);
   const busy = phase === 'submitting' || phase === 'cancelling';
   const canClose = !busy && !waiting;
+  // A physical keyboard can add a floating toolbar without resizing the window.
+  const inputInset = Platform.OS === 'android' && focused && canClose ? s.inputInset : undefined;
   const previewOnly = preview.previewOnly && !waiting;
   const invalid = !!actualWeight.trim() && preview.weight === null;
   const disabled = busy || (!previewOnly && !waiting && preview.weight === null);
@@ -56,7 +60,7 @@ export default function WeightVerificationModal({
       <KeyboardAvoidingView style={[s.overlay, { paddingTop: insets.top + 8 }]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={[s.sheet, { backgroundColor: colors.card, paddingBottom: insets.bottom + 12 }]}>
-          <View style={s.header}>
+          <View style={[s.header, inputInset]}>
             <Text style={[s.title, { color: colors.text }]}>{t('collector.verifyCollection')}</Text>
             {canClose && (
               <TouchableOpacity style={[s.close, { backgroundColor: colors.backgroundSecondary }]}
@@ -66,20 +70,21 @@ export default function WeightVerificationModal({
             )}
           </View>
           <ScrollView keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" style={s.scroll} contentContainerStyle={s.body}>
-            <View>
+            <View style={inputInset}>
               <Text style={[s.identity, { color: colors.primary }]} numberOfLines={2}>
                 {t('collector.stopLabel')} {progress.current} / {progress.total}  ·  {name}
               </Text>
               <Text style={[s.address, { color: colors.textSecondary }]} selectable>{pickupAddress(job)}</Text>
             </View>
             <View>
-              <Text style={[s.caption, { color: colors.textSecondary }]}>
+              <Text style={[s.caption, inputInset, { color: colors.textSecondary }]}>
                 {t(waiting ? 'collector.weightReceived' : 'collector.enterWeight')}
               </Text>
               <View style={[s.field, { borderColor: invalid ? errorColor : colors.primary,
                 backgroundColor: colors.backgroundSecondary }]}>
                 <MaterialCommunityIcons name="scale" size={25} color={colors.primary} />
                 <TextInput style={[s.input, { color: colors.text }]} value={actualWeight}
+                  onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
                   accessibilityLabel={t('collector.enterWeight') + ' (kg)'} editable={canClose}
                   onChangeText={onWeightChange} keyboardType="decimal-pad" placeholder="0.0"
                   placeholderTextColor={colors.textTertiary} returnKeyType="done" />
@@ -125,6 +130,7 @@ const s = StyleSheet.create({
   sheet: { width: '100%', maxWidth: 540, maxHeight: '100%', borderTopLeftRadius: 26, borderTopRightRadius: 26,
     paddingHorizontal: 20, paddingTop: 14 },
   scroll: { flexGrow: 0 },
+  inputInset: { paddingLeft: 52 },
   body: { gap: 14, paddingTop: 6, paddingBottom: 12 },
   header: { flexDirection: 'row', alignItems: 'center', minHeight: 40, gap: 8 },
   title: { flex: 1, fontSize: 22, fontWeight: '800', letterSpacing: -0.5 },

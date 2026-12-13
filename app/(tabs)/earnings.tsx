@@ -45,7 +45,7 @@ export default function EarningsScreen() {
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 104 }]} showsVerticalScrollIndicator={false}>
+      <ScrollView style={{ marginBottom: insets.bottom + 84 }} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         {/* Impact Gradient Card */}
         <LinearGradient
           colors={currentTheme.cardGradient}
@@ -168,8 +168,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   scrollContent: {
-    paddingHorizontal: 24,
-    paddingTop: 0,
+    paddingHorizontal: 20,
+    paddingBottom: 20,
   },
   gradientCard: {
     borderRadius: 24,

@@ -99,7 +99,7 @@ export default function AccountScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: bgColor }]} edges={['top']}>
-      <ScrollView contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 104 }]} showsVerticalScrollIndicator={false}>
+      <ScrollView style={{ marginBottom: insets.bottom + 84 }} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
 
         {/* Header */}
         <View style={styles.header}>
@@ -253,7 +253,7 @@ export default function AccountScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  scrollContent: { flexGrow: 1 },
+  scrollContent: { flexGrow: 1, paddingBottom: 20 },
   header: { alignItems: 'center', marginTop: 20, marginBottom: 30 },
   headerTitle: { ...ui.title, marginBottom: 24 },
   profileCard: { paddingHorizontal: 20, alignItems: 'center' },
