@@ -1106,6 +1106,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         />
       )}
       <ChatModal
+        key={activeJob?.id}
         visible={isChatOpen}
         onClose={() => setIsChatOpen(false)}
         messages={messages}

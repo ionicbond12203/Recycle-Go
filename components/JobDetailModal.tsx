@@ -1,10 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
-import React, { useCallback, useEffect, useState } from "react";
+import React from "react";
 import { ActivityIndicator, Alert, FlatList, Image, Linking, Modal, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLanguage } from "../contexts/LanguageContext";
 import { useTheme } from "../contexts/ThemeContext";
-import { supabase } from "../lib/supabase";
+import { useCollectorText } from '../hooks/collector/useCollectorText';
+import { usePickupItems } from '../hooks/collector/usePickupItems';
+import type { PickupItem } from '../services/collector/collectorJobsService';
+import { collectorStyles as ui } from './collector/collectorStyles';
 
 interface Job {
     id: string;
@@ -23,60 +26,25 @@ interface JobDetailModalProps {
     onReject: () => void;
 }
 
-interface ScannedItem {
-    id: number;
-    name: string;
-    material: string;
-    image_uri: string;
-    points: number;
-    co2_saved: number;
-    created_at: string;
-}
-
 export default function JobDetailModal({ visible, job, onClose, onProcess, onReject }: JobDetailModalProps) {
     const { colors } = useTheme();
     const { t } = useLanguage();
-    const [items, setItems] = useState<ScannedItem[]>([]);
-    const [loading, setLoading] = useState(false);
+    const copy = useCollectorText();
+    const { items, loading, failed, retry } = usePickupItems(visible ? job?.id : undefined);
 
-    const fetchItems = useCallback(async () => {
-        if (!job) return;
-        setLoading(true);
-        // Fetch items that are NOT linked to a transaction yet (pending)
-        const { data, error } = await supabase
-            .from('scanned_items')
-            .select('*')
-            .eq('contributor_id', job.id)
-            .is('transaction_id', null)
-            .order('created_at', { ascending: false });
-
-        if (error) {
-            console.error("Error fetching items:", error);
-        } else {
-            setItems(data || []);
-        }
-        setLoading(false);
-    }, [job]);
-
-    useEffect(() => {
-        if (visible) {
-            fetchItems();
-        }
-    }, [fetchItems, visible]);
-
-    const renderItem = ({ item }: { item: ScannedItem }) => (
+    const renderItem = ({ item }: { item: PickupItem }) => (
         <View style={[styles.itemCard, { backgroundColor: colors.backgroundSecondary }]}>
-            <Image
+            {item.image_uri && <Image
                 source={{ uri: item.image_uri }}
                 style={styles.itemImage}
                 resizeMode="cover"
-            />
+            />}
             <View style={styles.itemInfo}>
                 <Text style={[styles.itemName, { color: colors.text }]}>{item.name}</Text>
                 <Text style={[styles.itemMaterial, { color: colors.textSecondary }]}>{item.material}</Text>
                 <View style={styles.badgeRow}>
                     <View style={[styles.badge, { backgroundColor: colors.warning + '20' }]}>
-                        <Text style={[styles.badgeText, { color: colors.warning }]}>{item.points} pts</Text>
+                        <Text style={[styles.badgeText, { color: colors.text }]}>{item.points} {copy('points')}</Text>
                     </View>
                     <View style={[styles.badge, { backgroundColor: colors.badgeBackground }]}>
                         <Text style={[styles.badgeText, { color: colors.primary }]}>🌱 {Number((Number(item.co2_saved) || 0).toFixed(2))}kg</Text>
@@ -90,7 +58,7 @@ export default function JobDetailModal({ visible, job, onClose, onProcess, onRej
 
     return (
         <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-            <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right']}>
+            <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top', 'left', 'right', 'bottom']}>
                 {/* Header */}
                 <View style={styles.header}>
                     <View style={styles.headerContent}>
@@ -103,16 +71,16 @@ export default function JobDetailModal({ visible, job, onClose, onProcess, onRej
                         )}
                         <View style={{ flex: 1 }}>
                             <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>{job.contributorName}</Text>
-                            <Text style={[styles.subtitle, { color: colors.textSecondary }]} numberOfLines={1}>{job.address}</Text>
+                            <Text style={[styles.subtitle, { color: colors.textSecondary }]} numberOfLines={3}>{job.address === 'Tap to view address' ? copy('address') : job.address}</Text>
                         </View>
                     </View>
                     <View style={{ flexDirection: 'row', gap: 10 }}>
                         <TouchableOpacity
                             onPress={() => {
                                 if (job.phoneNumber) {
-                                    Linking.openURL(`tel:${job.phoneNumber}`);
+                                    Linking.openURL(`tel:${job.phoneNumber}`).catch(() => Alert.alert(t('collector.call'), t('collector.dialError')));
                                 } else {
-                                    Alert.alert("No Phone", "Contributor hasn't provided a number");
+                                    Alert.alert(t('collector.call'), t('collector.noPhone'));
                                 }
                             }}
                             style={[styles.closeBtn, { backgroundColor: colors.primary + '15' }]}
@@ -137,9 +105,9 @@ export default function JobDetailModal({ visible, job, onClose, onProcess, onRej
                 ) : (
                     <>
                         <View style={styles.statsRow}>
-                            <Text style={[styles.statText, { color: colors.text }]}>{items.length} Items</Text>
+                            <Text style={[styles.statText, { color: colors.text }]}>{copy('itemCount', { n: items.length })}</Text>
                             <Text style={[styles.statText, { color: colors.text }]}>•</Text>
-                            <Text style={[styles.statText, { color: colors.text }]}>{job.distanceLabel} away</Text>
+                            <Text style={[styles.statText, { color: colors.text }]}>{job.distanceLabel}</Text>
                         </View>
 
                         <FlatList
@@ -149,21 +117,24 @@ export default function JobDetailModal({ visible, job, onClose, onProcess, onRej
                             contentContainerStyle={styles.listContent}
                             ListEmptyComponent={
                                 <View style={styles.emptyState}>
-                                    <Text style={{ color: colors.textSecondary }}>No items scanned yet.</Text>
+                                    <Text style={{ color: colors.textSecondary }}>{failed ? copy('itemsError') : t('collector.noMaterials')}</Text>
+                                    {failed && <TouchableOpacity onPress={retry} style={ui.action}>
+                                        <Text style={[ui.label, { color: colors.primary }]}>{copy('retry')}</Text>
+                                    </TouchableOpacity>}
                                 </View>
                             }
                         />
 
                         {/* Actions */}
                         <View style={[styles.footer, { borderTopColor: colors.divider }]}>
-                            <TouchableOpacity style={[styles.rejectBtn, { backgroundColor: colors.errorBackground }]} onPress={onReject}>
+                            <TouchableOpacity style={[styles.rejectBtn, { backgroundColor: colors.backgroundSecondary }]} onPress={onReject}>
                                 <Text style={[styles.rejectText, { color: colors.error }]}>{t('actions.decline')}</Text>
                             </TouchableOpacity>
                             <TouchableOpacity
                                 style={[styles.processBtn, { backgroundColor: colors.primary }]}
                                 onPress={() => onProcess(job)}
                             >
-                                <Text style={[styles.processText, { color: colors.textInverse }]}>{t('actions.accept')}</Text>
+                                <Text style={[styles.processText, { color: colors.textInverse }]}>{copy('addStop')}</Text>
                             </TouchableOpacity>
                         </View>
                     </>
@@ -192,13 +163,13 @@ const styles = StyleSheet.create({
     itemInfo: { flex: 1, marginLeft: 15 },
     itemName: { fontSize: 16, fontWeight: 'bold', marginBottom: 4 },
     itemMaterial: { fontSize: 14, marginBottom: 6 },
-    badgeRow: { flexDirection: 'row', gap: 8 },
+    badgeRow: { flexWrap: 'wrap', flexDirection: 'row', gap: 8 },
     badge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 4 },
     badgeText: { fontSize: 12, fontWeight: 'bold' },
     emptyState: { padding: 40, alignItems: 'center' },
     footer: { padding: 20, flexDirection: 'row', gap: 15, borderTopWidth: 1 },
-    rejectBtn: { flex: 1, padding: 16, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-    rejectText: { fontWeight: 'bold', fontSize: 16 },
-    processBtn: { flex: 2, padding: 16, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-    processText: { fontWeight: 'bold', fontSize: 16 }
+    rejectBtn: { ...ui.action, flex: 1 },
+    rejectText: ui.label,
+    processBtn: { ...ui.action, flex: 2 },
+    processText: ui.label,
 });

@@ -3,6 +3,8 @@ export type Language = 'en' | 'zh' | 'ms';
 export const translations = {
     en: {
         collectorUi: {
+            itemCount: "Items: {n}",
+            itemsError: "Could not load items",
             activePickup: "Active pickup",
             finishRoute: "Finish the assigned pickup before leaving this route.",
             storage: "Storage unavailable",
@@ -590,6 +592,8 @@ export const translations = {
     },
     zh: {
         collectorUi: {
+            itemCount: "物品数量：{n}",
+            itemsError: "无法加载物品",
             activePickup: "取件进行中",
             finishRoute: "请先完成已接订单再离开路线。",
             storage: "存储不可用",
@@ -1177,6 +1181,8 @@ export const translations = {
     },
     ms: {
         collectorUi: {
+            itemCount: "Barang: {n}",
+            itemsError: "Gagal memuatkan barang",
             activePickup: "Kutipan aktif",
             finishRoute: "Selesaikan tugasan sebelum meninggalkan laluan.",
             storage: "Storan tidak tersedia",

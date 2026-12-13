@@ -25,12 +25,6 @@ export default function ChatModal({ visible, onClose, messages, currentUserId, o
     const inputRef = useRef<TextInput>(null);
 
     useEffect(() => {
-        if (visible && messages.length > 0) {
-            setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
-        }
-    }, [messages, visible]);
-
-    useEffect(() => {
         if (!visible) {
             setIsKeyboardVisible(false);
             setKeyboardResetKey((key) => key + 1);
@@ -38,7 +32,7 @@ export default function ChatModal({ visible, onClose, messages, currentUserId, o
     }, [visible]);
 
     useEffect(() => {
-        if (Platform.OS !== "android") return;
+        if (!visible || Platform.OS !== "android") return;
 
         const showSubscription = Keyboard.addListener("keyboardDidShow", () => {
             setIsKeyboardVisible(true);
@@ -53,7 +47,7 @@ export default function ChatModal({ visible, onClose, messages, currentUserId, o
             showSubscription.remove();
             hideSubscription.remove();
         };
-    }, []);
+    }, [visible]);
 
     const handleSend = () => {
         if (!inputText.trim()) return;
@@ -90,7 +84,7 @@ export default function ChatModal({ visible, onClose, messages, currentUserId, o
                             return (
                                 <View style={[styles.msgBubble, isMe ? [styles.msgBubbleMe, { backgroundColor: colors.userBubble }] : [styles.msgBubbleThem, { backgroundColor: colors.botBubble }]]}>
                                     <Text style={[styles.msgText, { color: isMe ? colors.textInverse : colors.text }]}>{item.content}</Text>
-                                    <Text style={[styles.msgTime, { color: isMe ? 'rgba(255,255,255,0.7)' : colors.textTertiary }]}>
+                                    <Text style={[styles.msgTime, { color: isMe ? colors.textInverse : colors.textSecondary }]}>
                                         {new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                                     </Text>
                                 </View>

@@ -149,3 +149,20 @@ export async function recoverPickupRoute(collectorId: string, locate: () => Prom
     arrived: !!job && (receipt?.status === 'pending' || (job.id === saved?.currentId && saved.arrived)),
   };
 }
+
+export interface PickupItem {
+  id: number;
+  name: string;
+  material: string;
+  image_uri: string | null;
+  points: number;
+  co2_saved: number;
+}
+
+export async function loadPickupItems(id: string): Promise<PickupItem[]> {
+  const { data, error } = await supabase.from('scanned_items')
+    .select('id, name, material, image_uri, points, co2_saved')
+    .eq('contributor_id', id).is('transaction_id', null).order('created_at', { ascending: false });
+  if (error) throw error;
+  return data;
+}
