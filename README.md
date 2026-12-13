@@ -7,6 +7,12 @@ Recycle-Go is a smart recycling mobile app that connects **Contributors** and **
 
 Both roles can ask **EcoBot**, the AI waste assistant, how to sort materials. Collectors can also ask EcoBot to reorder pickup stops for a faster or greener route.
 
+<p align="center">
+  <img src="docs/screenshots/contributor-home.png" width="280" alt="Contributor home screen showing recycling points, CO₂ savings, weight recycled, and options to scan or add items for pickup" />
+  <br />
+  <em>Contributor home screen on Android</em>
+</p>
+
 [View the archived app demo (GIF, 51 MB)](https://github.com/ionicbond12203/Recycle-Go/blob/5dd00ef78585e22781a5d4a410ca27fa52d22dbc/assets/images/demo.gif?raw=true). The recording shows an earlier version of Recycle-Go.
 
 ### How pickups work
