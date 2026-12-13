@@ -6,6 +6,7 @@ import { Assets } from "../../constants/Assets";
 import { useAuth } from "../../contexts/AuthContext";
 import { useLanguage } from "../../contexts/LanguageContext";
 import { useTheme } from "../../contexts/ThemeContext";
+import type { TourTargetRef } from "../../hooks/contributor/useContributorTour";
 import { getDailyTip } from "../../lib/gemini";
 import { getProfileDisplayName } from "../../lib/profileIdentity";
 import type { ContributorStats, ContributorTransaction } from "../../types/contributor";
@@ -49,15 +50,15 @@ interface HomeViewProps {
     onProfilePress?: () => void;
     activeTourStepKey?: string | null;
     tourTargetRefs?: {
-        startScan?: React.RefObject<View | null>;
-        manualAdd?: React.RefObject<View | null>;
-        locationStatus?: React.RefObject<View | null>;
-        languageSwitcher?: React.RefObject<View | null>;
-        profileAvatar?: React.RefObject<View | null>;
-        impactCard?: React.RefObject<View | null>;
-        recycleNow?: React.RefObject<View | null>;
-        recentActivity?: React.RefObject<View | null>;
-        dailyTip?: React.RefObject<View | null>;
+        startScan?: TourTargetRef;
+        manualAdd?: TourTargetRef;
+        locationStatus?: TourTargetRef;
+        languageSwitcher?: TourTargetRef;
+        profileAvatar?: TourTargetRef;
+        impactCard?: TourTargetRef;
+        recycleNow?: TourTargetRef;
+        recentActivity?: TourTargetRef;
+        dailyTip?: TourTargetRef;
     };
 }
 
@@ -92,7 +93,7 @@ export default function HomeView({ stats, userLocation, avatarUrl, recentTransac
     const isNewUser = stats.points === 0 && stats.recycled === "0";
     const locationReady = !!userLocation;
 
-    const scrollViewRef = React.useRef<ScrollView>(null);
+    const scrollViewRef = React.useRef<React.ComponentRef<typeof ScrollView>>(null);
 
     useEffect(() => {
         if (!activeTourStepKey) return;

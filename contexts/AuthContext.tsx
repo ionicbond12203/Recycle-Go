@@ -72,7 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
 
         // 1. Initial URL check (for deep links that open the app)
-        Linking.getInitialURL().then((url: string | null) => {
+        Linking.getInitialURL().then((url) => {
             if (url) {
                 console.log('App opened with initial URL:', url);
                 if (url.includes('access_token')) {

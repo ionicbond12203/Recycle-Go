@@ -1,5 +1,5 @@
 import React, { RefObject, useEffect, useMemo, useState } from "react";
-import { Dimensions, Modal, Platform, StatusBar, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useWindowDimensions, Modal, Platform, StatusBar, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export interface CoachMarkTarget {
@@ -64,19 +64,11 @@ export default function CoachMarkOverlay({
 }: CoachMarkOverlayProps) {
   const insets = useSafeAreaInsets();
   const [targetRect, setTargetRect] = useState<TargetRect | null>(null);
-  const [windowSize, setWindowSize] = useState(Dimensions.get("window"));
+  const windowSize = useWindowDimensions();
   const [tooltipHeight, setTooltipHeight] = useState(238);
   const activeStep = steps[currentIndex];
   const isFirst = currentIndex === 0;
   const isLast = currentIndex === steps.length - 1;
-
-  useEffect(() => {
-    const subscription = Dimensions.addEventListener("change", ({ window }) => {
-      setWindowSize(window);
-    });
-
-    return () => subscription.remove();
-  }, []);
 
   useEffect(() => {
     setTargetRect(null);
@@ -193,7 +185,7 @@ export default function CoachMarkOverlay({
             />
           </>
         ) : (
-          <View style={[styles.scrim, StyleSheet.absoluteFillObject]} />
+          <View style={[styles.scrim, StyleSheet.absoluteFill]} />
         )}
 
         <View

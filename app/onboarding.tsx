@@ -12,7 +12,6 @@ import {
   Text,
   useWindowDimensions,
   View,
-  ViewToken,
 } from "react-native";
 import Animated, {
   type AnimatedProps,
@@ -716,7 +715,7 @@ export default function OnboardingScreen() {
     completeOnboarding();
   }, [completeOnboarding]);
 
-  const onViewRef = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
+  const onViewRef = useRef<NonNullable<FlatListProps<Slide>["onViewableItemsChanged"]>>(({ viewableItems }) => {
     const next = viewableItems[0]?.index;
     if (next == null || next === lastIndexRef.current) return;
     lastIndexRef.current = next;

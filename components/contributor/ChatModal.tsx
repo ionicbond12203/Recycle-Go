@@ -22,7 +22,7 @@ export default function ChatModal({ visible, onClose, messages, currentUserId, o
     const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
     const [keyboardResetKey, setKeyboardResetKey] = useState(0);
     const flatListRef = useRef<FlatList>(null);
-    const inputRef = useRef<TextInput>(null);
+    const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
     useEffect(() => {
         if (!visible) {

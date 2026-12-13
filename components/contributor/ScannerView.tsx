@@ -203,10 +203,10 @@ const styles = StyleSheet.create({
         backgroundColor: 'black',
     },
     camera: {
-        ...StyleSheet.absoluteFillObject,
+        ...StyleSheet.absoluteFill,
     },
     overlay: {
-        ...StyleSheet.absoluteFillObject,
+        ...StyleSheet.absoluteFill,
         backgroundColor: 'transparent',
     },
     maskRow: {
@@ -236,7 +236,7 @@ const styles = StyleSheet.create({
         backgroundColor: 'rgba(0,0,0,0.08)',
     },
     frameGlow: {
-        ...StyleSheet.absoluteFillObject,
+        ...StyleSheet.absoluteFill,
         borderRadius: 18,
         borderWidth: 1,
         borderColor: 'rgba(167, 243, 208, 0.5)',

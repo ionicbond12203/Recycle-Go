@@ -5,18 +5,18 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useTheme } from '../../contexts/ThemeContext';
-import type { ContributorScreen } from '../../hooks/contributor/useContributorTour';
+import type { ContributorScreen, TourTargetRef } from '../../hooks/contributor/useContributorTour';
 import { CONTRIBUTOR_THEME, contributorPageStyles as styles } from './contributorPageStyles';
 
 interface ContributorBottomNavProps {
-  cameraRef: React.RefObject<View | null>;
+  cameraRef: TourTargetRef;
   cartCount: number;
-  cartRef: React.RefObject<View | null>;
+  cartRef: TourTargetRef;
   currentScreen: ContributorScreen;
   onScan: () => void;
   onScreenChange: (screen: ContributorScreen) => void;
-  profileRef: React.RefObject<View | null>;
-  stationsRef: React.RefObject<View | null>;
+  profileRef: TourTargetRef;
+  stationsRef: TourTargetRef;
 }
 
 export default function ContributorBottomNav({

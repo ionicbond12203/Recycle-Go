@@ -3,8 +3,8 @@ import { StyleSheet } from 'react-native';
 
 export const collectorHomeStyles = StyleSheet.create({
   container: { flex: 1 },
-  map: { ...StyleSheet.absoluteFillObject },
-  loadingOverlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'center', alignItems: 'center' },
+  map: { ...StyleSheet.absoluteFill },
+  loadingOverlay: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center' },
   header: { position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: 20, paddingBottom: 20, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', zIndex: 10 },
   searchButtonGradient: { flexDirection: 'row', alignItems: 'center', paddingVertical: 16, paddingHorizontal: 32, borderRadius: 30, shadowColor: '#4ade80', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 6 },
   searchButtonText: { ...ui.label, color: '#fff', fontSize: 18, fontWeight: 'bold' },
@@ -116,7 +116,7 @@ export const collectorHomeStyles = StyleSheet.create({
   tapHintText: { color: '#fff', fontSize: 8, fontWeight: '900' },
   jobMarker: { alignItems: 'center' },
   topRightButtons: { position: 'absolute', right: 20, gap: 10, alignItems: 'center' },
-  idleOverlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'flex-end', alignItems: 'center', paddingHorizontal: 16 },
+  idleOverlay: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end', alignItems: 'center', paddingHorizontal: 16 },
   contributorModalOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.15)' },
   contributorModalContent: { maxHeight: '55%', borderTopLeftRadius: 32, borderTopRightRadius: 32, paddingTop: 12 },
   contributorModalHeader: { paddingHorizontal: 24, paddingTop: 16, paddingBottom: 8 },

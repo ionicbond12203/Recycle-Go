@@ -254,7 +254,7 @@ export default function EcoBot({
     const [keyboardResetKey, setKeyboardResetKey] = useState(0);
 
     const flatListRef = useRef<FlatList<Message>>(null);
-    const inputRef = useRef<TextInput>(null);
+    const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
     const hasHydratedRef = useRef(false);
     const liveClient = useRef<any>(null);
 

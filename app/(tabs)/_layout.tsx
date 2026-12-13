@@ -93,7 +93,7 @@ export default function TabLayout() {
             name="home"
             options={{
               title: t('tabs.home'),
-              tabBarIcon: ({ color }) => <Ionicons name="home" size={24} color={color} />,
+              tabBarIcon: ({ color }) => <Ionicons name="home" size={24} style={{ color }} />,
               tabBarStyle: { display: 'none' } // Hidden for full-screen map UX
             }}
           />
@@ -103,7 +103,7 @@ export default function TabLayout() {
             name="earnings"
             options={{
               title: t('tabs.earnings'),
-              tabBarIcon: ({ color }) => <Ionicons name="wallet-outline" size={24} color={color} />,
+              tabBarIcon: ({ color }) => <Ionicons name="wallet-outline" size={24} style={{ color }} />,
             }}
           />
 
@@ -112,7 +112,7 @@ export default function TabLayout() {
             name="account"
             options={{
               title: t('tabs.account'),
-              tabBarIcon: ({ color }) => <Ionicons name="person-outline" size={24} color={color} />,
+              tabBarIcon: ({ color }) => <Ionicons name="person-outline" size={24} style={{ color }} />,
             }}
           />
         </Tabs>

@@ -1,10 +1,13 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ComponentRef, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { View } from "react-native";
 
 import type { CoachMarkStep } from "../../components/onboarding/CoachMarkOverlay";
 
 const CONTRIBUTOR_TOUR_STORAGE_KEY = "hasSeenContributorTour:v3";
+
+type TourTarget = ComponentRef<typeof View>;
+export type TourTargetRef = RefObject<TourTarget | null>;
 
 export type ContributorScreen = "home" | "result" | "cart" | "tracking" | "profile";
 
@@ -35,20 +38,20 @@ export function useContributorTour({
   const [visible, setVisible] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
 
-  const languageSwitcherRef = useRef<View>(null);
-  const profileAvatarRef = useRef<View>(null);
-  const impactCardRef = useRef<View>(null);
-  const startScanRef = useRef<View>(null);
-  const manualAddRef = useRef<View>(null);
-  const locationStatusRef = useRef<View>(null);
-  const recycleNowRef = useRef<View>(null);
-  const recentActivityRef = useRef<View>(null);
-  const dailyTipRef = useRef<View>(null);
-  const cameraRef = useRef<View>(null);
-  const stationsRef = useRef<View>(null);
-  const cartRef = useRef<View>(null);
-  const profileRef = useRef<View>(null);
-  const ecoBotRef = useRef<View>(null);
+  const languageSwitcherRef = useRef<TourTarget>(null);
+  const profileAvatarRef = useRef<TourTarget>(null);
+  const impactCardRef = useRef<TourTarget>(null);
+  const startScanRef = useRef<TourTarget>(null);
+  const manualAddRef = useRef<TourTarget>(null);
+  const locationStatusRef = useRef<TourTarget>(null);
+  const recycleNowRef = useRef<TourTarget>(null);
+  const recentActivityRef = useRef<TourTarget>(null);
+  const dailyTipRef = useRef<TourTarget>(null);
+  const cameraRef = useRef<TourTarget>(null);
+  const stationsRef = useRef<TourTarget>(null);
+  const cartRef = useRef<TourTarget>(null);
+  const profileRef = useRef<TourTarget>(null);
+  const ecoBotRef = useRef<TourTarget>(null);
 
   const steps = useMemo<CoachMarkStep[]>(() => [
     {
