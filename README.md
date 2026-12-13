@@ -7,6 +7,14 @@ Recycle-Go is a smart recycling mobile app that connects **Contributors** and **
 
 Both roles can ask **EcoBot**, the AI waste assistant, how to sort materials. Collectors can also ask EcoBot to reorder pickup stops for a faster or greener route.
 
+[View the archived app demo (GIF, 51 MB)](https://github.com/ionicbond12203/Recycle-Go/blob/5dd00ef78585e22781a5d4a410ca27fa52d22dbc/assets/images/demo.gif?raw=true). The recording shows an earlier version of Recycle-Go.
+
+### How pickups work
+
+- **Scanning and rewards.** Scan results show the material, estimated points, and estimated CO₂ savings. Contributors can track their total points, progress toward the next level, and CO₂ savings in their profile.
+- **Multi-stop routing.** Standard mode prioritizes shorter road distances. Green mode scores routes using distance, travel time, and uphill elevation gain. The [route planner](src/lib/algorithms.ts) checks every stop order for up to eight pickups. For larger routes, it picks the lowest-cost next stop at each step, then uses 2-opt to look for improvements.
+- **Live tracking.** Contributors can follow the assigned collector’s location during a pickup. When the pickup is marked complete, the app clears the tracking state and returns the contributor to the home screen.
+
 ## Tech stack
 
 | Area | Technologies |
@@ -20,6 +28,13 @@ Both roles can ask **EcoBot**, the AI waste assistant, how to sort materials. Co
 ## Local setup
 
 ### 1. Install dependencies
+
+If you haven't cloned the repository yet, run these commands first.
+
+```sh
+git clone https://github.com/ionicbond12203/Recycle-Go.git
+cd Recycle-Go
+```
 
 From the repository root, use Node.js and npm. The test scripts require a Node.js version that supports `--experimental-strip-types`.
 
