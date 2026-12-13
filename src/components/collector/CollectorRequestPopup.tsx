@@ -1,0 +1,175 @@
+import { useCollectorText } from '../../hooks/collector/useCollectorText';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import React from 'react';
+import { ScrollView, Text, TouchableOpacity, View, type PanResponderInstance } from 'react-native';
+import type { ThemeColors } from '../../constants/Colors';
+import type { Job } from '../../types';
+import type { AlgorithmMode } from '../../types/collector';
+import UserAvatar from '../UserAvatar';
+import { collectorHomeStyles as styles } from './collectorHomeStyles';
+
+
+interface CollectorRequestPopupProps {
+  colors: ThemeColors;
+  isDark: boolean;
+  onHeight: (height: number) => void;
+  bottom: number;
+  activeJob: Job;
+  activeQueue: Job[];
+  routeInfo: { distance: number; duration: number } | null;
+  algorithmMode: AlgorithmMode;
+  algoToggleWidth: number;
+  algoThumbX: number;
+  algorithmModeSwipeResponder: PanResponderInstance;
+  t: (key: string) => string;
+  setAlgoToggleWidth: (width: number) => void;
+  selectAlgorithmMode: (mode: AlgorithmMode) => void;
+  onShowDetail: () => void;
+  onAddToQueue: () => void;
+  onStartRoute: () => void;
+  /** Deselect this contributor; the route queue is kept. */
+  onClose: () => void;
+  onRemoveFromQueue: () => void;
+  /** Reopen the contributor list; omitted when there is no list to show. */
+  onShowList?: () => void;
+}
+
+export default function CollectorRequestPopup({
+  colors,
+  isDark,
+  onHeight,
+  bottom,
+  activeJob,
+  activeQueue,
+  routeInfo,
+  algorithmMode,
+  algoToggleWidth,
+  algoThumbX,
+  algorithmModeSwipeResponder,
+  t,
+  setAlgoToggleWidth,
+  selectAlgorithmMode,
+  onShowDetail,
+  onAddToQueue,
+  onStartRoute,
+  onClose,
+  onRemoveFromQueue,
+  onShowList,
+}: CollectorRequestPopupProps) {
+  const copy = useCollectorText();
+  const queueIndex = activeQueue.findIndex((job: Job) => job.id === activeJob.id);
+  const isQueued = queueIndex >= 0;
+  const routeStopCount = activeQueue.length;
+  // Queued: this contributor's position in the route. Not queued yet: the stop it would become.
+  const stopNumber = isQueued ? queueIndex + 1 : routeStopCount + 1;
+  const footerLinkStyle = { color: colors.textSecondary, fontWeight: '700' as const, fontSize: 13 };
+
+  return (
+    <View onLayout={event => onHeight(event.nativeEvent.layout.height)} style={[
+      styles.requestCard,
+      {
+        bottom,
+        backgroundColor: colors.card,
+        borderColor: colors.border
+      }
+    ]}>
+      <ScrollView style={{ flexGrow: 0 }}>
+        <View style={styles.requestHeader}>
+          <TouchableOpacity onPress={onShowDetail}>
+            <UserAvatar
+              uri={activeJob.contributorAvatar}
+              name={activeJob.contributorName}
+              style={[styles.requestAvatar, { borderColor: isDark ? '#10B981' : '#F1F5F9' }]}
+            />
+          </TouchableOpacity>
+          <View style={{ flex: 1, marginLeft: 16 }}>
+            <Text style={[styles.requestAddress, { color: colors.text }]} selectable>{activeJob.address === 'Tap to view address' || !activeJob.address ? copy('address') : activeJob.address}</Text>
+            <Text style={[styles.requestDistance, { color: colors.textSecondary }]}>
+              {routeInfo ? routeInfo.distance.toFixed(2) + ' km Â· ' + copy('minutes', { n: routeInfo.duration.toFixed(0) }) : `${activeJob.distanceLabel}`}
+            </Text>
+          </View>
+          <View style={[styles.queueBadge, { backgroundColor: isDark ? 'rgba(16,185,129,0.2)' : '#F0FDF4' }]}>
+            <Text style={[styles.queueText, { color: colors.primary }]}>{copy('stop', { n: stopNumber })}</Text>
+          </View>
+        </View>
+
+        <View
+          style={[styles.algoTogglePill, { backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#F8FAFC' }]}
+          onLayout={(event) => {
+            const nextWidth = event.nativeEvent.layout.width;
+            if (nextWidth === algoToggleWidth) return;
+            setAlgoToggleWidth(nextWidth);
+          }}
+          {...algorithmModeSwipeResponder.panHandlers}
+        >
+          <View
+            pointerEvents="none"
+            style={[
+              styles.algoSelectionThumb,
+              {
+                width: Math.max(0, (algoToggleWidth - 8) / 2),
+                backgroundColor: isDark ? '#333' : '#FFF',
+                transform: [{ translateX: algoThumbX }],
+              }
+            ]}
+          />
+          <TouchableOpacity
+            style={styles.algoOption}
+            onPress={() => selectAlgorithmMode('standard')}
+          >
+            <Text style={[styles.algoText, { color: algorithmMode === 'standard' ? colors.primary : colors.textSecondary }]}>{copy('standard')}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.algoOption}
+            onPress={() => selectAlgorithmMode('green')}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <MaterialCommunityIcons name="leaf" size={16} color={algorithmMode === 'green' ? colors.primary : colors.textSecondary} />
+              <Text style={[styles.algoText, { color: algorithmMode === 'green' ? colors.primary : colors.textSecondary }]}>{copy('green')}</Text>
+            </View>
+          </TouchableOpacity>
+        </View>
+
+      </ScrollView>
+      <View style={styles.requestButtons}>
+        <TouchableOpacity
+          style={[
+            styles.acceptButton,
+            { backgroundColor: isDark ? 'rgba(16,185,129,0.15)' : '#DEF7EC', borderWidth: 1, borderColor: colors.primary },
+            isQueued && { opacity: 0.6 },
+          ]}
+          onPress={onAddToQueue}
+          disabled={isQueued}
+        >
+          <Text style={[styles.buttonText, { color: isDark ? colors.primary : '#065F46' }]}>
+            {isQueued ? copy('queued') : copy('queue')}
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity style={[styles.acceptButton, { backgroundColor: colors.primary }]} onPress={onStartRoute}>
+          <Text style={[styles.buttonText, { color: colors.textInverse }]}>
+            {routeStopCount > 0 ? copy('navigateAll', { n: routeStopCount }) : t('actions.accept')}
+          </Text>
+        </TouchableOpacity>
+      </View>
+      <View style={{ flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: 14, marginTop: 16 }}>
+        {onShowList && (
+          <TouchableOpacity onPress={onShowList} hitSlop={8}>
+            <Text style={footerLinkStyle}>{copy('list')}</Text>
+          </TouchableOpacity>
+        )}
+        <TouchableOpacity onPress={onShowDetail} hitSlop={8}>
+          <Text style={footerLinkStyle}>{copy('details')}</Text>
+        </TouchableOpacity>
+        {isQueued && (
+          <TouchableOpacity onPress={onRemoveFromQueue} hitSlop={8}>
+            <Text style={[footerLinkStyle, { color: colors.error }]}>{copy('remove')}</Text>
+          </TouchableOpacity>
+        )}
+        <TouchableOpacity onPress={onClose} hitSlop={8}>
+          <Text style={footerLinkStyle}>{t('common.close').toUpperCase()}</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+}

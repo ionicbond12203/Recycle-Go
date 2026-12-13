@@ -17,7 +17,7 @@
         "backgroundColor": "#2D5A27"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.ionicb.recyclego",
+      "package": "com.ionicb.recyclego.app",
       "softwareKeyboardLayoutMode": "resize"
     },
     "web": {

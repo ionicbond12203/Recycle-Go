@@ -11,6 +11,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         "expo-font",
         "expo-image",
         "expo-audio",
+        "expo-status-bar",
     ],
     android: {
         ...config.android,
