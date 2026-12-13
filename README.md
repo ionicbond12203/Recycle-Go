@@ -116,9 +116,11 @@ app.config.ts    Expo plugins and Android Google Maps key
 schema_setup.sql Initial Supabase schema
 ```
 
-## Research and publication
+## Research and citation
 
-Kok Fu Teo and Ee Mae Ang. “Routing Integration for Recyclable Handlers.” *The 6th International Conference on Intelligent Cybernetics Technology & Applications (ICICyTA 2026)*, December 1–3, 2026. Proceedings pending in IEEE Xplore.
+If you use Recycle-Go in your research or project, please cite our work:
+
+> Teo, K. F., & Ang, E. M. (2026, December 1–3). *Routing Integration for Recyclable Handlers*. The 6th International Conference on Intelligent Cybernetics Technology & Applications (ICICyTA 2026), Denpasar, Bali, Indonesia. (Proceedings pending in IEEE Xplore)
 
 ## License
 
