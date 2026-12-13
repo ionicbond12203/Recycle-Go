@@ -7,9 +7,14 @@ export function useCollectorChat(collectorId: string, peer?: string) {
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
 
-  useEffect(() => {
+  const [room, setRoom] = useState({ collectorId, peer });
+  if (room.collectorId !== collectorId || room.peer !== peer) {
+    setRoom({ collectorId, peer });
     setIsChatOpen(false);
     setMessages([]);
+  }
+
+  useEffect(() => {
     if (!peer || isRoutingTestStop(peer)) return;
     return watchChat(collectorId, peer, setMessages);
   }, [collectorId, peer]);

@@ -14,19 +14,14 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     const [language, setLanguageState] = useState<Language>('en');
 
     useEffect(() => {
-        loadLanguage();
-    }, []);
-
-    const loadLanguage = async () => {
-        try {
-            const stored = await AsyncStorage.getItem('app-language');
-            if (stored && (stored === 'en' || stored === 'zh' || stored === 'ms')) {
-                setLanguageState(stored as Language);
+        let active = true;
+        AsyncStorage.getItem('app-language').then(stored => {
+            if (active && (stored === 'en' || stored === 'zh' || stored === 'ms')) {
+                setLanguageState(stored);
             }
-        } catch (e) {
-            console.error("Failed to load language", e);
-        }
-    };
+        }).catch(error => console.error('Failed to load language', error));
+        return () => { active = false; };
+    }, []);
 
     const setLanguage = async (lang: Language) => {
         try {

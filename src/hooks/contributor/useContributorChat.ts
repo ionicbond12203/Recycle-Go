@@ -17,15 +17,16 @@ export function useContributorChat({
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
 
-  useEffect(() => {
-    if (!currentCollectorId) setIsChatOpen(false);
-  }, [currentCollectorId]);
+  const [historyOwner, setHistoryOwner] = useState(deviceId);
+  if (historyOwner !== deviceId) {
+    setHistoryOwner(deviceId);
+    setMessages([]);
+    setIsChatOpen(false);
+  }
+  if (!currentCollectorId && isChatOpen) setIsChatOpen(false);
 
   useEffect(() => {
-    if (!deviceId) {
-      setMessages([]);
-      return;
-    }
+    if (!deviceId) return;
     let active = true;
 
     const fetchHistory = async () => {
@@ -49,6 +50,7 @@ export function useContributorChat({
         schema: 'public',
         table: 'messages',
       }, (payload) => {
+        if (!active) return;
         const message = payload.new as ChatMessage;
         const isForContributor = message.receiver_id === deviceId;
         const isFromContributor = message.sender_id === deviceId;

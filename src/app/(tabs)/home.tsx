@@ -229,12 +229,9 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     algorithmMode,
     algoToggleWidth,
     algoThumbX,
-    algorithmModeRef,
-    algoToggleWidthRef,
     algorithmModeSwipeResponder,
     selectAlgorithmMode,
     setAlgoToggleWidth,
-    setAlgoThumbX,
   } = useCollectorNavigation();
   const onTrip = appState === 'navigating' || appState === 'driving' || appState === 'arrived';
   const { isChatOpen, setIsChatOpen, messages, handleSendMessage } = useCollectorChat(collectorId, onTrip ? activeJob?.id : undefined);
@@ -1222,7 +1219,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
               setIsEcoBotOpen(true);
             }}
           >
-            {guiding ? <Ionicons name="sparkles" size={24} color="#81E6AE" /> : <Text style={{ fontSize: 24 }}>🤖</Text>}
+            {guiding ? <Ionicons name="sparkles" size={24} color="#81E6AE" /> : <Text style={{ fontSize: 24 }}>ðŸ¤–</Text>}
           </TouchableOpacity>
         </View>
       </View>
@@ -1270,12 +1267,9 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
           algorithmMode={algorithmMode}
           algoToggleWidth={algoToggleWidth}
           algoThumbX={algoThumbX}
-          algorithmModeRef={algorithmModeRef}
-          algoToggleWidthRef={algoToggleWidthRef}
           algorithmModeSwipeResponder={algorithmModeSwipeResponder}
           t={t}
           setAlgoToggleWidth={setAlgoToggleWidth}
-          setAlgoThumbX={setAlgoThumbX}
           selectAlgorithmMode={selectAlgorithmMode}
           onShowDetail={() => setShowDetailModal(true)}
           onAddToQueue={handleAddToQueue}

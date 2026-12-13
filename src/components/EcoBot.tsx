@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAudioRecorder, requestRecordingPermissionsAsync, setAudioModeAsync } from 'expo-audio';
-import * as FileSystem from 'expo-file-system/legacy';
+import { File } from 'expo-file-system';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
     ActivityIndicator,
@@ -457,7 +457,7 @@ export default function EcoBot({
                 const botMsgId = Date.now().toString();
                 setMessages(prev => [...prev, { id: botMsgId, text: t('ecobot.processingVoice'), sender: 'bot' }]);
 
-                const base64 = await FileSystem.readAsStringAsync(uri, { encoding: 'base64' as any });
+                const base64 = await new File(uri).base64();
                 const responseStr = await processVoiceCommand(base64, Platform.OS === 'ios' ? 'audio/wav' : 'audio/mp4');
                 const result = JSON.parse(responseStr);
 

@@ -1,4 +1,4 @@
-import { selectPaidRouteStops } from '../lib/routeCostPolicy.ts';
+import { selectPaidRouteStops } from '../src/lib/routeCostPolicy.ts';
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`Assertion failed: ${message}`);

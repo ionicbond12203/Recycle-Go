@@ -24,8 +24,9 @@ export function useCollectorJobs({
   const copy = useCollectorText();
   const [restoredId, setRestoredId] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
-  const [outsideRadius, setOutsideRadius] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<{ id: string; outsideRadius: boolean }>();
+  const failed = failure?.id === collectorId;
+  const outsideRadius = failed && !!failure?.outsideRadius;
   const restoreRef = useRef(onRestore);
   const writes = useRef(Promise.resolve());
   useEffect(() => { restoreRef.current = onRestore; }, [onRestore]);
@@ -68,22 +69,21 @@ export function useCollectorJobs({
   useEffect(() => {
     if (!collectorId) return;
     let active = true;
-    setFailed(false);
-    setOutsideRadius(false);
     withPickupTimeout(writes.current.then(() => recoverPickupRoute(collectorId, async () => {
       const fix = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
       if (Date.now() - fix.timestamp > 15_000) throw new Error('Waiting for a fresh location');
       return fix.coords;
     }))).then(route => {
       if (!active) return;
+      setFailure(undefined);
       restoreRef.current(route);
       setRestoredId(collectorId);
       route.queue.forEach(job => void resolveAddressForJob(job));
     }).catch(error => {
       if (!active) return;
-      if (error instanceof AssignmentOutsideRadius) setOutsideRadius(true);
-      else console.warn('Unable to restore pickup', error);
-      setFailed(true);
+      const outsideRadius = error instanceof AssignmentOutsideRadius;
+      if (!outsideRadius) console.warn('Unable to restore pickup', error);
+      setFailure({ id: collectorId, outsideRadius });
     });
     return () => { active = false; };
   }, [collectorId, resolveAddressForJob, retry]);
@@ -114,6 +114,7 @@ export function useCollectorJobs({
   };
 
   const retryRestore = () => {
+    setFailure(undefined);
     setRestoredId(null);
     setRetry(n => n + 1);
   };

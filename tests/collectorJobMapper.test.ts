@@ -1,4 +1,4 @@
-import { buildNearbyJobs } from '../domain/collector/buildNearbyJobs.ts';
+import { buildNearbyJobs } from '../src/domain/collector/buildNearbyJobs.ts';
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`Assertion failed: ${message}`);

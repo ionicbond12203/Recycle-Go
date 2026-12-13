@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { translations } from '../i18n/translations.ts';
+import { translations } from '../src/i18n/translations.ts';
 
 function check(base: unknown, translated: unknown, path: string) {
   if (typeof base === 'string') {

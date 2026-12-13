@@ -3,7 +3,7 @@ function assert(condition: unknown, message: string): asserts condition {
 }
 
 process.env.EXPO_PUBLIC_ENABLE_BILLABLE_GOOGLE_APIS = 'false';
-const guardModule = await import('../lib/googleApiCostGuard.ts');
+const guardModule = await import('../src/lib/googleApiCostGuard.ts');
 let fetchCount = 0;
 guardModule.setBillableGoogleFetchForTests((async () => {
   fetchCount += 1;

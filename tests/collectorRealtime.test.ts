@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { latestQueue, mergeMessages } from '../domain/collector/realtime.ts';
+import { latestQueue, mergeMessages } from '../src/domain/collector/realtime.ts';
 
 const first = { id: 1, sender_id: 'a', receiver_id: 'b', content: 'First', created_at: '2026-12-12T01:00:00Z' };
 const second = { ...first, id: 2, content: 'Second', created_at: '2026-12-12T01:01:00Z' };

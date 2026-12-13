@@ -1,4 +1,4 @@
-import { getProfileAvatarUrl, getProfileDisplayName, getProfileEmail } from '../lib/profileIdentity.ts';
+import { getProfileAvatarUrl, getProfileDisplayName, getProfileEmail } from '../src/lib/profileIdentity.ts';
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`Assertion failed: ${message}`);

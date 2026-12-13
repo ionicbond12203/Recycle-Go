@@ -1,9 +1,9 @@
-import { arrivalSignal, drivingProgress, evaluatePickupArrival, stepBearing, validStep } from '../domain/collector/driving.ts';
-import { getIconForManeuver, stripHtml } from '../hooks/collector/collectorNavigationHelpers.ts';
+import { arrivalSignal, drivingProgress, evaluatePickupArrival, stepBearing, validStep } from '../src/domain/collector/driving.ts';
+import { getIconForManeuver, stripHtml } from '../src/hooks/collector/collectorNavigationHelpers.ts';
 import assert from 'node:assert/strict';
-import { checkQueueOwnership, orderedStops, remainingTrip, isRoutingTestStop, parsePickupWeight, pickupAddress, pickupName, readPickupRoute, restoreOrder, resumeDriving, routeSelection, stopProgress } from '../domain/collector/pickupRoute.ts';
-import { receiptPhase, reviewWeight } from '../domain/collector/weightReview.ts';
-import { withPickupTimeout } from '../services/collector/pickupTimeout.ts';
+import { checkQueueOwnership, orderedStops, remainingTrip, isRoutingTestStop, parsePickupWeight, pickupAddress, pickupName, readPickupRoute, restoreOrder, resumeDriving, routeSelection, stopProgress } from '../src/domain/collector/pickupRoute.ts';
+import { receiptPhase, reviewWeight } from '../src/domain/collector/weightReview.ts';
+import { withPickupTimeout } from '../src/services/collector/pickupTimeout.ts';
 
 assert.equal(isRoutingTestStop('00000000-0000-4000-8000-0000000000a1'), true);
 assert.equal(isRoutingTestStop('test_algo_abc'), true);

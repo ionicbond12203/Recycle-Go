@@ -2,7 +2,7 @@
 import type { Session, User } from '@supabase/supabase-js';
 import { useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import React, { createContext, ReactNode, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Alert, Linking } from 'react-native';
 import { supabase } from '../lib/supabase';
 
@@ -407,8 +407,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
     };
 
-    loadUserRoleRef.current = loadUserRole;
-    handleAuthRedirectRef.current = handleAuthRedirect;
+    useLayoutEffect(() => {
+        loadUserRoleRef.current = loadUserRole;
+        handleAuthRedirectRef.current = handleAuthRedirect;
+    });
 
     const value: AuthContextType = {
         user,

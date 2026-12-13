@@ -20,12 +20,9 @@ interface CollectorRequestPopupProps {
   algorithmMode: AlgorithmMode;
   algoToggleWidth: number;
   algoThumbX: number;
-  algorithmModeRef: React.MutableRefObject<AlgorithmMode>;
-  algoToggleWidthRef: React.MutableRefObject<number>;
   algorithmModeSwipeResponder: PanResponderInstance;
   t: (key: string) => string;
   setAlgoToggleWidth: (width: number) => void;
-  setAlgoThumbX: (x: number) => void;
   selectAlgorithmMode: (mode: AlgorithmMode) => void;
   onShowDetail: () => void;
   onAddToQueue: () => void;
@@ -48,12 +45,9 @@ export default function CollectorRequestPopup({
   algorithmMode,
   algoToggleWidth,
   algoThumbX,
-  algorithmModeRef,
-  algoToggleWidthRef,
   algorithmModeSwipeResponder,
   t,
   setAlgoToggleWidth,
-  setAlgoThumbX,
   selectAlgorithmMode,
   onShowDetail,
   onAddToQueue,
@@ -91,7 +85,7 @@ export default function CollectorRequestPopup({
           <View style={{ flex: 1, marginLeft: 16 }}>
             <Text style={[styles.requestAddress, { color: colors.text }]} selectable>{activeJob.address === 'Tap to view address' || !activeJob.address ? copy('address') : activeJob.address}</Text>
             <Text style={[styles.requestDistance, { color: colors.textSecondary }]}>
-              {routeInfo ? routeInfo.distance.toFixed(2) + ' km · ' + copy('minutes', { n: routeInfo.duration.toFixed(0) }) : `${activeJob.distanceLabel}`}
+              {routeInfo ? routeInfo.distance.toFixed(2) + ' km Â· ' + copy('minutes', { n: routeInfo.duration.toFixed(0) }) : `${activeJob.distanceLabel}`}
             </Text>
           </View>
           <View style={[styles.queueBadge, { backgroundColor: isDark ? 'rgba(16,185,129,0.2)' : '#F0FDF4' }]}>
@@ -103,10 +97,8 @@ export default function CollectorRequestPopup({
           style={[styles.algoTogglePill, { backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#F8FAFC' }]}
           onLayout={(event) => {
             const nextWidth = event.nativeEvent.layout.width;
-            if (nextWidth === algoToggleWidthRef.current) return;
-            algoToggleWidthRef.current = nextWidth;
+            if (nextWidth === algoToggleWidth) return;
             setAlgoToggleWidth(nextWidth);
-            setAlgoThumbX(algorithmModeRef.current === 'green' ? Math.max(0, (nextWidth - 8) / 2) : 0);
           }}
           {...algorithmModeSwipeResponder.panHandlers}
         >

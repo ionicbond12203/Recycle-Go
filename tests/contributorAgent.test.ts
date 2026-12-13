@@ -1,4 +1,4 @@
-import { detectContributorAgentAction } from '../domain/agent/contributorAgent.ts';
+import { detectContributorAgentAction } from '../src/domain/agent/contributorAgent.ts';
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`Assertion failed: ${message}`);

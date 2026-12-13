@@ -1,6 +1,6 @@
 import { useCollectorText } from './useCollectorText';
 import type { LocationObject } from 'expo-location';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { evaluatePickupArrival, ARRIVAL_RADIUS_M, MAX_FIX_AGE_MS } from '../../domain/collector/driving';
 import type { Job } from '../../types';
@@ -12,14 +12,21 @@ export function usePickupArrival(destination: Job | null) {
   const last = useRef<Arrival | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [status, setStatus] = useState<Arrival['status']>('uncertain');
+  const target = destination ? JSON.stringify([destination.id, destination.latitude, destination.longitude]) : '';
+  const [previousTarget, setPreviousTarget] = useState(target);
+  if (previousTarget !== target) {
+    setPreviousTarget(target);
+    setStatus('uncertain');
+  }
+
   const clear = useCallback(() => {
     clearTimeout(timer.current);
     last.current = null;
     setStatus('uncertain');
   }, []);
 
-  useEffect(() => {
-    clear();
+  useLayoutEffect(() => {
+    last.current = null;
     if (!destination?.id) return;
     const listener = AppState.addEventListener('change', state => {
       if (state !== 'active') clear();
@@ -28,7 +35,7 @@ export function usePickupArrival(destination: Job | null) {
       listener.remove();
       clearTimeout(timer.current);
     };
-  }, [destination?.id, destination?.latitude, destination?.longitude, clear]);
+  }, [destination?.id, target, clear]);
 
   function record(fix: LocationObject) {
     if (!destination || AppState.currentState !== 'active') return;

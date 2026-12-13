@@ -33,12 +33,16 @@ export function useContributorTransactions({
   const [historyRefreshVersion, setHistoryRefreshVersion] = useState(0);
   const [isVerifying, setIsVerifying] = useState(false);
   const isCompletingRef = useRef(false);
+  const [owner, setOwner] = useState(user?.id);
+  if (owner !== user?.id) {
+    setOwner(user?.id);
+    setGlobalStats(EMPTY_STATS);
+    setRecentTransactions([]);
+    setPendingTransaction(null);
+  }
 
   useEffect(() => {
-    if (!user) {
-      setGlobalStats(EMPTY_STATS);
-      return;
-    }
+    if (!user) return;
     let active = true;
 
     const fetchStats = async () => {
@@ -67,10 +71,7 @@ export function useContributorTransactions({
   }, [user, historyRefreshVersion]);
 
   useEffect(() => {
-    if (!user) {
-      setRecentTransactions([]);
-      return;
-    }
+    if (!user) return;
     let active = true;
 
     const fetchHistory = async () => {
@@ -94,10 +95,7 @@ export function useContributorTransactions({
   }, [historyRefreshVersion, user]);
 
   useEffect(() => {
-    if (!user) {
-      setPendingTransaction(null);
-      return;
-    }
+    if (!user) return;
     let active = true;
     let requestInFlight = false;
     let revision = 0;

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react';
-import { useIsFocused } from '@react-navigation/native';
+import { useIsFocused } from 'expo-router';
 import { watchHistory, watchStats, type CollectorStats } from '../../services/collector/collectorRealtime';
 import type { Transaction } from '../../types';
 

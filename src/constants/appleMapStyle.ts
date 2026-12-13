@@ -1,4 +1,3 @@
-//app/appleMapStyle.ts
 export const appleMapStyle = [
   { "elementType": "geometry", "stylers": [{ "color": "#f5f5f5" }] },
   { "elementType": "labels.icon", "stylers": [{ "visibility": "off" }] },
@@ -40,8 +39,3 @@ export const appleMapStyle = [
     "stylers": [{ "color": "#c8e6ff" }]
   }
 ];
-
-// 👇 Dummy default export to satisfy Expo Router
-export default function AppleMapStyle() {
-  return null;
-}

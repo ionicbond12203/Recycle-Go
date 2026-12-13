@@ -1,7 +1,7 @@
 import {
   normalizeAIClassification,
   parseAIClassificationJson,
-} from '../lib/materialMapper.ts';
+} from '../src/lib/materialMapper.ts';
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`Assertion failed: ${message}`);

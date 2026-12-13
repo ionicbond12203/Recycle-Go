@@ -73,7 +73,7 @@ export const Assets = {
         AVATAR: 'https://i.pravatar.cc/150?img=12',
     },
     IMAGES: {
-        LEAF_BG: require("../assets/images/leaf-background.jpg"),
+        LEAF_BG: require("../../assets/images/leaf-background.jpg"),
     },
     LINKS: {
         SUPPORT_EMAIL: 'ionicb83@gmail.com',
