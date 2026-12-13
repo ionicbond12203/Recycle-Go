@@ -9,13 +9,19 @@ Both roles can ask **EcoBot**, the AI waste assistant, how to sort materials. Co
 
 ### App screenshots
 
-| Contributor home | Contributor scan result |
-| :---: | :---: |
-| <img src="docs/screenshots/contributor-home.png" width="240" alt="Contributor dashboard with recycling points, CO₂ savings, weight recycled, and pickup options" /> | <img src="docs/screenshots/contributor-scan.png" width="240" alt="Plastic bottle scan showing estimated CO₂ savings, points, and an Add to cart button" /> |
-| **EcoBot** | **Collector pickup map** |
-| <img src="docs/screenshots/ecobot.png" width="240" alt="EcoBot explaining how to request a collection" /> | <img src="docs/screenshots/collector-map.png" width="240" alt="Collector map with a pickup route, Standard and Green modes, and an Accept button" /> |
+#### Android emulator
 
-The Contributor home screen was captured on an Android emulator. The other three previews come from the Recycle-Go iNVENTX poster and may differ from the current app.
+| Contributor home | Collector impact dashboard |
+| :---: | :---: |
+| <img src="docs/screenshots/contributor-home.png" width="240" alt="Contributor dashboard with recycling points, CO₂ savings, weight recycled, and pickup options" /> | <img src="docs/screenshots/collector-impact.png" width="240" alt="Collector dashboard showing CO₂ emissions avoided, total weight recycled, and verified pickups with eco-points" /> |
+
+#### Recycle-Go iNVENTX poster
+
+These previews show an earlier version of the app.
+
+| Contributor scan result | EcoBot | Collector pickup map |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/contributor-scan.png" width="180" alt="Plastic bottle scan showing estimated CO₂ savings, points, and an Add to cart button" /> | <img src="docs/screenshots/ecobot.png" width="180" alt="EcoBot explaining how to request a collection" /> | <img src="docs/screenshots/collector-map.png" width="180" alt="Collector map with a pickup route, Standard and Green modes, and an Accept button" /> |
 
 [View the archived app demo (GIF, 51 MB)](https://github.com/ionicbond12203/Recycle-Go/blob/5dd00ef78585e22781a5d4a410ca27fa52d22dbc/assets/images/demo.gif?raw=true). The recording shows an earlier version of Recycle-Go.
 
