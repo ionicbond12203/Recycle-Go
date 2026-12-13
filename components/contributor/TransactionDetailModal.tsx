@@ -12,44 +12,40 @@ interface TransactionDetailModalProps {
 }
 
 export default function TransactionDetailModal({ visible, transaction, onClose }: TransactionDetailModalProps) {
+    if (!visible || !transaction) return null;
+    return <TransactionDetails key={transaction.id} transactionId={transaction.id} onClose={onClose} />;
+}
+
+function TransactionDetails({ transactionId, onClose }: { transactionId: string; onClose: () => void }) {
     const { t } = useLanguage();
     const { colors } = useTheme();
-    const [items, setItems] = useState<ContributorScannedItemRecord[]>([]);
-    const [loading, setLoading] = useState(false);
+    const [items, setItems] = useState<ContributorScannedItemRecord[] | null>(null);
 
     useEffect(() => {
-        if (transaction && visible) {
-            fetchTransactionItems(transaction.id);
-        } else {
-            setItems([]);
-        }
-    }, [transaction, visible]);
-
-    const fetchTransactionItems = async (transactionId: string) => {
-        setLoading(true);
-        try {
-            const { data, error } = await supabase
-                .from('scanned_items')
-                .select('id, image_uri, material, name, points')
-                .eq('transaction_id', transactionId);
-            if (error) {
+        let active = true;
+        const fetchItems = async () => {
+            try {
+                const { data, error } = await supabase
+                    .from('scanned_items')
+                    .select('id, image_uri, material, name, points')
+                    .eq('transaction_id', transactionId);
+                if (error) throw error;
+                if (active) setItems(data ?? []);
+            } catch (error) {
                 console.error('Failed to fetch transaction items:', error);
-                return;
+                if (active) setItems([]);
             }
-            if (data) setItems(data as ContributorScannedItemRecord[]);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    if (!visible) return null;
+        };
+        void fetchItems();
+        return () => { active = false; };
+    }, [transactionId]);
 
     return (
-        <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+        <Modal visible transparent animationType="slide" onRequestClose={onClose}>
             <View style={styles.modalOverlay}>
                 <View style={[styles.detailCard, { backgroundColor: colors.card }]}>
                     <Text style={[styles.detailTitle, { color: colors.text }]}>{t('home.itemsRecycled')}</Text>
-                    {loading ? (
+                    {items === null ? (
                         <Text style={{ color: colors.textSecondary }}>Loading...</Text>
                     ) : (
                         <FlatList

@@ -21,6 +21,34 @@ interface UserProfile {
     wallet_balance?: number;
 }
 
+async function fetchUsers(): Promise<UserProfile[]> {
+    // 1. Fetch Profiles
+    const { data: profiles, error: profileError } = await supabase
+        .from('profiles')
+        .select('*')
+        .order('updated_at', { ascending: false });
+
+    if (profileError) throw profileError;
+
+    // 2. Fetch Collector Balances
+    const { data: collectorData, error: collectorError } = await supabase
+        .from('collectors')
+        .select('id, wallet_balance');
+
+    if (collectorError) {
+        console.log("Could not fetch collector balances:", collectorError);
+    }
+
+    // 3. Merge Data
+    return (profiles || []).map(profile => {
+        const collector = collectorData?.find(c => c.id === profile.id);
+        return {
+            ...profile,
+            wallet_balance: collector?.wallet_balance || 0
+        };
+    });
+}
+
 export default function UsersManager() {
     const router = useRouter();
     const { colors } = useTheme();
@@ -29,45 +57,13 @@ export default function UsersManager() {
     const [search, setSearch] = useState("");
 
     useEffect(() => {
-        fetchUsers();
+        let active = true;
+        void fetchUsers()
+            .then(profiles => { if (active) setUsers(profiles); })
+            .catch(error => console.error(error))
+            .finally(() => { if (active) setLoading(false); });
+        return () => { active = false; };
     }, []);
-
-    const fetchUsers = async () => {
-        try {
-            setLoading(true);
-            // 1. Fetch Profiles
-            const { data: profiles, error: profileError } = await supabase
-                .from('profiles')
-                .select('*')
-                .order('updated_at', { ascending: false });
-
-            if (profileError) throw profileError;
-
-            // 2. Fetch Collector Balances
-            const { data: collectorData, error: collectorError } = await supabase
-                .from('collectors')
-                .select('id, wallet_balance');
-
-            if (collectorError) {
-                console.log("Could not fetch collector balances:", collectorError);
-            }
-
-            // 3. Merge Data
-            const mergedUsers = (profiles || []).map(profile => {
-                const collector = collectorData?.find(c => c.id === profile.id);
-                return {
-                    ...profile,
-                    wallet_balance: collector?.wallet_balance || 0
-                };
-            });
-
-            setUsers(mergedUsers);
-        } catch (error) {
-            console.error(error);
-        } finally {
-            setLoading(false);
-        }
-    };
 
     const filteredUsers = users.filter(u =>
         u.email?.toLowerCase().includes(search.toLowerCase()) ||
@@ -141,7 +137,7 @@ export default function UsersManager() {
                             }
 
                             Alert.alert("Success", "User and all associated data deleted successfully.");
-                            fetchUsers(); // Refresh list
+                            await fetchUsers().then(setUsers).catch(error => console.error(error));
                         } catch (err: any) {
                             console.error("Deletion error details:", err);
                             Alert.alert("Deletion Error", err.message || "Failed to delete user.");

@@ -62,7 +62,7 @@ import type { AlgorithmMode, DirectionsLeg, Coordinate, NavigationMode, NextTurn
 // --- Configuration ---
 /** Google Maps API Key from environment variables. Essential for MapView and Directions API. */
 const GOOGLE_MAPS_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY!;
-type TurnState = Omit<NextTurn, 'subInstruction'> & { hint: 'finding' | 'toPickup' | 'toTurn' };
+type TurnState = Omit<NextTurn, 'subInstruction'> & { hint: 'finding' | 'toPickup' | 'toTurn'; upcoming?: RouteStep };
 const awaitingDirections: TurnState = {
   instruction: '',
   hint: 'finding',
@@ -70,6 +70,11 @@ const awaitingDirections: TurnState = {
   icon: 'navigation',
 };
 
+async function getFreshSearchLocation() {
+  const location = await withPickupTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }));
+  if (Date.now() - location.timestamp > 15_000) throw new Error('Waiting for a fresh location');
+  return location;
+}
 
 /**
  * CollectorHomeScreen Component
@@ -304,6 +309,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         setRouteMetrics(solverPlan ? saved?.metrics ?? null : null);
         const resume = resumeDriving(saved, job.id, arrived);
         setShowFullQueueRoute(!!saved?.overview && !arrived && !resume);
+        if (resume) setFollowing(true);
         setNavigationMode(resume ?? 'internal');
         setAppState(arrived ? 'arrived' : resume ? 'driving' : 'navigating');
         if (receipt?.status === 'pending') restorePending(receipt);
@@ -330,12 +336,19 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     }
   }, [map, located, appState]);
 
+  const setStableRouteOrigin = React.useCallback((coordinate: Coordinate) => {
+    routeOriginRef.current = coordinate;
+    lastRouteRefreshRef.current = Date.now();
+    setRouteOrigin(prev => prev.latitude === coordinate.latitude && prev.longitude === coordinate.longitude ? prev : coordinate);
+  }, []);
+
   const fitPoints = useRef<Job[]>([]);
   const [previewQueue, setPreviewQueue] = useState(false);
-  fitPoints.current = (appState === 'navigating' && showFullQueueRoute) || (appState === 'request_received' && previewQueue && activeQueue.length) ? activeQueue
+  const fitJobs = (appState === 'navigating' && showFullQueueRoute) || (appState === 'request_received' && previewQueue && activeQueue.length) ? activeQueue
     : activeJob ? [activeJob] : availableJobs;
   const focusId = activeJob?.id;
-  const fitOrder = fitPoints.current.map(job => job.id).join(',');
+  React.useLayoutEffect(() => { fitPoints.current = fitJobs; });
+  const fitOrder = fitJobs.map(job => job.id).join(',');
   useEffect(() => {
     if (!located || (appState !== 'request_received' && appState !== 'navigating')) return;
     const frame = requestAnimationFrame(() => {
@@ -371,7 +384,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       await updateSupabaseLocation(latitude, longitude);
     })().catch(error => console.warn('Initial location unavailable', error));
     return () => { live = false; };
-  }, [updateSupabaseLocation, locationAttempt]);
+  }, [updateSupabaseLocation, locationAttempt, setStableRouteOrigin]);
 
   // --- Helpers ---
 
@@ -384,12 +397,6 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     smoothedHeadingRef.current = (smoothedHeadingRef.current + delta * 0.25 + 360) % 360;
     if (delta) setHeading(smoothedHeadingRef.current);
     return smoothedHeadingRef.current;
-  };
-
-  const setStableRouteOrigin = (coordinate: Coordinate) => {
-    routeOriginRef.current = coordinate;
-    lastRouteRefreshRef.current = Date.now();
-    setRouteOrigin(prev => prev.latitude === coordinate.latitude && prev.longitude === coordinate.longitude ? prev : coordinate);
   };
 
   const maybeUpdateDriverMarker = (coordinate: Coordinate, now: number) => {
@@ -430,8 +437,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       arrival.clear();
       showToast(copy('gpsLost'));
     },
-    onFix: (fix, resumed) => {
-      const now = Date.now();
+    onFix: (fix, resumed, now) => {
       const age = now - fix.timestamp;
       if (!activeJob || !Number.isFinite(age) || age > 15000 || age < -2000 || lastFix.current > fix.timestamp) return;
       const { latitude, longitude, accuracy, heading, speed } = fix.coords;
@@ -504,6 +510,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
     }
     setNextTurn({
       instruction: stripHtml(step.html_instructions),
+      upcoming: steps[next.index + 1],
       distance: next.turnMeters >= 1000 ? (next.turnMeters / 1000).toFixed(1) + ' km' : next.turnMeters + ' m',
       hint: next.index === steps.length - 1 ? 'toPickup' : 'toTurn',
       icon: getIconForManeuver(step.maneuver),
@@ -535,8 +542,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         return;
       }
 
-      const location = await withPickupTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }));
-      if (Date.now() - location.timestamp > 15_000) throw new Error('Waiting for a fresh location');
+      const location = await getFreshSearchLocation();
       freshRegion = {
         latitude: location.coords.latitude,
         longitude: location.coords.longitude,
@@ -824,6 +830,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
       if (currentRoute.current !== routeIdentity) return;
       arrivalLock.current = false;
       setShowFullQueueRoute(false);
+      setFollowing(true);
       setNavigationMode('external');
       setAppState('driving');
     } catch {
@@ -855,7 +862,6 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
   // Reacquire the driver when a saved trip opens, even before the car moves.
   useEffect(() => {
     if (appState !== 'driving' || !located || !map) return;
-    setFollowing(true);
     map.setCamera({
       center: latestDriverLocationRef.current,
       ...(navigationMode === 'internal' ? {
@@ -940,7 +946,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
 
   const routeIdentity = JSON.stringify([appState, activeJob?.id, activeQueue.map(job => job.id)]);
   const currentRoute = useRef(routeIdentity);
-  currentRoute.current = routeIdentity;
+  React.useLayoutEffect(() => { currentRoute.current = routeIdentity; }, [routeIdentity]);
   const editQueue = async (mode: AlgorithmMode, skip?: Job) => {
     if (routeCalculationInFlightRef.current || !activeJob || activeQueue[0]?.id !== activeJob.id
       || !onTrip || hasPendingWeightConfirmation || currentRoute.current !== routeIdentity) return;
@@ -1099,7 +1105,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
         <RouteOverview
           queue={activeQueue} completed={completedStops} total={progress.total} history={history}
           trip={trip}
-          origin={located ? latestDriverLocationRef.current : null}
+          origin={located ? driverLocation : null}
           busy={editingRoute}
           onClose={() => setOverviewOpen(false)}
           onFocus={focusRoute}
@@ -1381,9 +1387,7 @@ function CollectorSession({ collectorId }: { collectorId: string }) {
           nextTurn={routeFailed ? { ...awaitingDirections, instruction: copy('noRoute'), subInstruction: copy('update') } : {
             ...nextTurn, instruction: nextTurn.instruction || copy('directions'), subInstruction: copy(nextTurn.hint),
           }}
-          nextStepInstruction={routeStepsRef.current.length > currentStepIndexRef.current + 1
-            ? stripHtml(routeStepsRef.current[currentStepIndexRef.current + 1].html_instructions || copy('arrive'))
-            : undefined}
+          nextStepInstruction={nextTurn.upcoming ? stripHtml(nextTurn.upcoming.html_instructions || copy('arrive')) : undefined}
           routeInfo={routeInfo}
           northUp={northUp}
           onCompass={() => recenter(true)}

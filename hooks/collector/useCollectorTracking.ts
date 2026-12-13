@@ -1,5 +1,5 @@
 import * as Location from 'expo-location';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { setBackgroundCollectorId, startBackgroundLocationTracking, stopBackgroundLocationTracking } from '../../lib/backgroundLocation';
 import { withPickupTimeout } from '../../services/collector/pickupTimeout';
@@ -11,7 +11,7 @@ interface Options {
   jobId?: string;
   state: CollectorAppState;
   mode: NavigationMode;
-  onFix: (location: Location.LocationObject, resumed: boolean) => void;
+  onFix: (location: Location.LocationObject, resumed: boolean, receivedAt: number) => void;
   onFailure: () => void;
 }
 
@@ -25,8 +25,11 @@ function schedule(change: () => Promise<unknown>) {
 
 export function useCollectorTracking({ collectorId, jobId, state, mode, onFix, onFailure }: Options) {
   const callbacks = useRef({ onFix, onFailure });
-  callbacks.current = { onFix, onFailure };
-  const [resuming, setResuming] = useState(false);
+  useLayoutEffect(() => { callbacks.current = { onFix, onFailure }; }, [onFix, onFailure]);
+  const [resumingJob, setResumingJob] = useState<string | null>(null);
+  if (resumingJob !== null && (state !== 'driving' || jobId !== resumingJob)) {
+    setResumingJob(null);
+  }
   const external = state === 'driving' && mode === 'external';
   useEffect(() => {
     if (!external || !jobId) return;
@@ -45,7 +48,6 @@ export function useCollectorTracking({ collectorId, jobId, state, mode, onFix, o
 
   // Switching between internal and external guidance uses the same foreground watch.
   useEffect(() => {
-    setResuming(false);
     if (!jobId || (state !== 'navigating' && state !== 'driving' && state !== 'arrived')) return;
     let live = true;
     let sequence = 0;
@@ -56,7 +58,7 @@ export function useCollectorTracking({ collectorId, jobId, state, mode, onFix, o
     void Location.watchPositionAsync(
       // A stopped driver needs fresh fixes too, including after the speed drops.
       { accuracy: Location.Accuracy.High, distanceInterval: driving ? 0 : 10, timeInterval: 2000 },
-      fix => { if (live && AppState.currentState === 'active') callbacks.current.onFix(fix, false); }, fail,
+      fix => { if (live && AppState.currentState === 'active') callbacks.current.onFix(fix, false, Date.now()); }, fail,
     ).then(sub => {
       if (live) watcher = sub;
       else sub.remove();
@@ -64,12 +66,15 @@ export function useCollectorTracking({ collectorId, jobId, state, mode, onFix, o
 
     const listener = driving && AppState.addEventListener('change', next => {
       const token = ++sequence;
-      if (next !== 'active') return;
-      setResuming(true);
+      if (next !== 'active') {
+        setResumingJob(null);
+        return;
+      }
+      setResumingJob(jobId);
       void withPickupTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }), 8000)
-        .then(fix => { if (live && token === sequence) callbacks.current.onFix(fix, true); })
+        .then(fix => { if (live && token === sequence) callbacks.current.onFix(fix, true, Date.now()); })
         .catch(() => { if (token === sequence) fail(); })
-        .finally(() => { if (live && token === sequence) setResuming(false); });
+        .finally(() => { if (live && token === sequence) setResumingJob(null); });
     });
     return () => {
       live = false;
@@ -77,5 +82,5 @@ export function useCollectorTracking({ collectorId, jobId, state, mode, onFix, o
       if (listener) listener.remove();
     };
   }, [collectorId, jobId, state]);
-  return resuming;
+  return resumingJob !== null;
 }

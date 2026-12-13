@@ -70,9 +70,14 @@ export default function CoachMarkOverlay({
   const isFirst = currentIndex === 0;
   const isLast = currentIndex === steps.length - 1;
 
-  useEffect(() => {
+  const targetKey = visible ? JSON.stringify([activeStep?.key, currentIndex, windowSize.width, windowSize.height]) : null;
+  const [measuredKey, setMeasuredKey] = useState(targetKey);
+  if (measuredKey !== targetKey) {
+    setMeasuredKey(targetKey);
     setTargetRect(null);
+  }
 
+  useEffect(() => {
     if (!visible || !activeStep?.targetRef.current) {
       return;
     }
@@ -84,9 +89,10 @@ export default function CoachMarkOverlay({
     const statusBarOffset =
       Platform.OS === "android" ? (StatusBar.currentHeight ?? 0) : 0;
 
+    let active = true;
     const measureTarget = () => {
       activeStep.targetRef.current?.measureInWindow((x, y, width, height) => {
-        if (width > 0 && height > 0) {
+        if (active && width > 0 && height > 0) {
           const correctedY = y + statusBarOffset;
           setTargetRect((prev) => {
             if (
@@ -108,6 +114,7 @@ export default function CoachMarkOverlay({
     const interval = setInterval(measureTarget, 400);
 
     return () => {
+      active = false;
       clearTimeout(timer);
       clearInterval(interval);
     };

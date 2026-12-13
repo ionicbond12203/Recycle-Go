@@ -105,7 +105,9 @@ function GreenRoutePolyline({
   onRouteError,
 }: GreenRoutePolylineProps) {
   const handlers = React.useRef({ onRouteReady, onRouteMetricsReady, onRouteError });
-  handlers.current = { onRouteReady, onRouteMetricsReady, onRouteError };
+  React.useLayoutEffect(() => {
+    handlers.current = { onRouteReady, onRouteMetricsReady, onRouteError };
+  }, [onRouteReady, onRouteMetricsReady, onRouteError]);
   const [coordinates, setCoordinates] = React.useState<Coordinate[]>([]);
 
   React.useEffect(() => {
@@ -207,7 +209,7 @@ export default function CollectorMapLayer({
   ].join(':'), [activeJob?.id, retry, routeStops, algorithmMode, routeOrigin, showFullQueueRoute, appState, activeQueue]);
 
   const press = React.useRef(onMarkerPress);
-  press.current = onMarkerPress;
+  React.useLayoutEffect(() => { press.current = onMarkerPress; }, [onMarkerPress]);
   const markers = React.useMemo(() => {
     if (appState === 'request_received') {
       const order = new Map(activeQueue.map((job, index) => [job.id, index + 1]));

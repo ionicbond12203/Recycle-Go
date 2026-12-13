@@ -6,7 +6,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
     ActivityIndicator,
     FlatList,
-    Keyboard,
     KeyboardAvoidingView,
     Linking,
     Modal,
@@ -19,6 +18,7 @@ import {
     View
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useChatKeyboard } from '../hooks/useChatKeyboard';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { detectContributorAgentAction, type ContributorAgentAction } from '../domain/agent/contributorAgent';
@@ -29,6 +29,14 @@ interface Message {
     text: string;
     sender: 'user' | 'bot';
     showContactButtons?: boolean;
+}
+
+function createExchange(prompt: string, reply: string): [Message, Message] {
+    const now = Date.now();
+    return [
+        { id: now.toString(), text: prompt, sender: 'user' },
+        { id: (now + 1).toString(), text: reply, sender: 'bot' },
+    ];
 }
 
 interface EcoBotProps {
@@ -250,11 +258,9 @@ export default function EcoBot({
     const [suggestions, setSuggestions] = useState<string[]>([]);
     const [isStreaming, setIsStreaming] = useState(false);
     const [isRecording, setIsRecording] = useState(false);
-    const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
-    const [keyboardResetKey, setKeyboardResetKey] = useState(0);
+    const { inputRef, isKeyboardVisible, keyboardResetKey } = useChatKeyboard(visible);
 
     const flatListRef = useRef<FlatList<Message>>(null);
-    const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
     const hasHydratedRef = useRef(false);
     const liveClient = useRef<any>(null);
 
@@ -384,12 +390,8 @@ export default function EcoBot({
     const handleQuickAction = (action: QuickAction) => {
         const localReply = runLocalAction(action.localAction);
         if (localReply) {
-            const now = Date.now();
-            setMessages(prev => [
-                ...prev,
-                { id: now.toString(), text: action.prompt, sender: 'user' },
-                { id: (now + 1).toString(), text: localReply, sender: 'bot' }
-            ]);
+            const exchange = createExchange(action.prompt, localReply);
+            setMessages(prev => [...prev, ...exchange]);
             setSuggestions([]);
             return;
         }
@@ -398,70 +400,42 @@ export default function EcoBot({
     };
 
     useEffect(() => {
-        if (!visible) {
-            if (liveClient.current) {
-                liveClient.current.close();
-                liveClient.current = null;
-            }
-            hasHydratedRef.current = false;
-            setIsKeyboardVisible(false);
-            setKeyboardResetKey((key) => key + 1);
-            return;
-        }
-
-        const baseSuggestions = isCollector ? getCollectorSuggestions(t) : getContributorSuggestions(t);
-        setSuggestions([...baseSuggestions].sort(() => 0.5 - Math.random()).slice(0, 3));
-
-        const hydrateMessages = async () => {
-            if (initialMessage) {
-                setMessages([{ id: Date.now().toString(), text: initialMessage, sender: 'bot' }]);
-                hasHydratedRef.current = true;
-                return;
-            }
-
-            try {
-                const saved = await AsyncStorage.getItem(storageKey);
-                const parsed = saved ? JSON.parse(saved) as Message[] : [];
-
-                if (Array.isArray(parsed) && parsed.length > 0) {
-                    setMessages(parsed.slice(-CHAT_HISTORY_LIMIT));
-                } else {
-                    setMessages([{ id: Date.now().toString(), text: getWelcomeMessage(isCollector, t), sender: 'bot' }]);
+        if (!visible) return;
+        let active = true;
+        const loadHistory = async (): Promise<Message[]> => {
+            if (!initialMessage) {
+                try {
+                    const saved = await AsyncStorage.getItem(storageKey);
+                    const parsed = saved ? JSON.parse(saved) : [];
+                    if (Array.isArray(parsed) && parsed.length) return parsed.slice(-CHAT_HISTORY_LIMIT);
+                } catch (error) {
+                    console.warn('Failed to load EcoBot history', error);
                 }
-            } catch (error) {
-                console.warn('Failed to load EcoBot history', error);
-                setMessages([{ id: Date.now().toString(), text: getWelcomeMessage(isCollector, t), sender: 'bot' }]);
-            } finally {
-                hasHydratedRef.current = true;
             }
+            return [{ id: Date.now().toString(), text: initialMessage || getWelcomeMessage(isCollector, t), sender: 'bot' }];
         };
 
-        hydrateMessages();
+        void loadHistory().then(history => {
+            if (!active) return;
+            hasHydratedRef.current = true;
+            setMessages(history);
+            const prompts = isCollector ? getCollectorSuggestions(t) : getContributorSuggestions(t);
+            setSuggestions(prompts.sort(() => 0.5 - Math.random()).slice(0, 3));
+        });
 
         import('../lib/geminiLive').then(({ GeminiLiveClient }) => {
-            liveClient.current = new GeminiLiveClient(() => undefined);
+            if (active) liveClient.current = new GeminiLiveClient(() => undefined);
         }).catch((error) => {
             console.warn('Gemini Live warmup skipped', error);
         });
-    }, [visible, initialMessage, isCollector, storageKey, t]);
-
-    useEffect(() => {
-        if (Platform.OS !== 'android') return;
-
-        const showSubscription = Keyboard.addListener('keyboardDidShow', () => {
-            setIsKeyboardVisible(true);
-        });
-        const hideSubscription = Keyboard.addListener('keyboardDidHide', () => {
-            inputRef.current?.blur();
-            setIsKeyboardVisible(false);
-            setKeyboardResetKey((key) => key + 1);
-        });
 
         return () => {
-            showSubscription.remove();
-            hideSubscription.remove();
+            active = false;
+            hasHydratedRef.current = false;
+            liveClient.current?.close();
+            liveClient.current = null;
         };
-    }, []);
+    }, [visible, initialMessage, isCollector, storageKey, t]);
 
     useEffect(() => {
         if (!visible || !hasHydratedRef.current || messages.length === 0) return;
@@ -535,20 +509,15 @@ export default function EcoBot({
         const localIntent = detectLocalIntent(textToSend);
         const localReply = runLocalAction(localIntent);
         if (localReply) {
-            const now = Date.now();
-            setMessages(prev => [
-                ...prev,
-                { id: now.toString(), text: textToSend, sender: 'user' },
-                { id: (now + 1).toString(), text: localReply, sender: 'bot' }
-            ]);
+            const exchange = createExchange(textToSend, localReply);
+            setMessages(prev => [...prev, ...exchange]);
             setInputText('');
             setSuggestions([]);
             return;
         }
 
-        const userMsg: Message = { id: Date.now().toString(), text: textToSend, sender: 'user' };
-        const botMsgId = (Date.now() + 1).toString();
-        const botMsg: Message = { id: botMsgId, text: '', sender: 'bot' };
+        const [userMsg, botMsg] = createExchange(textToSend, '');
+        const botMsgId = botMsg.id;
         const nextMessages = [...messages, userMsg, botMsg];
 
         setMessages(nextMessages);

@@ -1,7 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
-import React, { useEffect, useRef, useState } from "react";
-import { FlatList, Keyboard, KeyboardAvoidingView, Modal, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import React, { useRef, useState } from "react";
+import { FlatList, KeyboardAvoidingView, Modal, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useChatKeyboard } from '../../hooks/useChatKeyboard';
 import { useLanguage } from "../../contexts/LanguageContext";
 import { useTheme } from "../../contexts/ThemeContext";
 import { ChatMessage } from "../../types";
@@ -19,35 +20,8 @@ export default function ChatModal({ visible, onClose, messages, currentUserId, o
     const { t } = useLanguage();
     const insets = useSafeAreaInsets();
     const [inputText, setInputText] = useState("");
-    const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
-    const [keyboardResetKey, setKeyboardResetKey] = useState(0);
+    const { inputRef, isKeyboardVisible, keyboardResetKey } = useChatKeyboard(visible);
     const flatListRef = useRef<FlatList>(null);
-    const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
-
-    useEffect(() => {
-        if (!visible) {
-            setIsKeyboardVisible(false);
-            setKeyboardResetKey((key) => key + 1);
-        }
-    }, [visible]);
-
-    useEffect(() => {
-        if (!visible || Platform.OS !== "android") return;
-
-        const showSubscription = Keyboard.addListener("keyboardDidShow", () => {
-            setIsKeyboardVisible(true);
-        });
-        const hideSubscription = Keyboard.addListener("keyboardDidHide", () => {
-            inputRef.current?.blur();
-            setIsKeyboardVisible(false);
-            setKeyboardResetKey((key) => key + 1);
-        });
-
-        return () => {
-            showSubscription.remove();
-            hideSubscription.remove();
-        };
-    }, [visible]);
 
     const handleSend = () => {
         if (!inputText.trim()) return;

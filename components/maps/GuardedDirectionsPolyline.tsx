@@ -30,8 +30,10 @@ export default function GuardedDirectionsPolyline({
   const [coordinates, setCoordinates] = React.useState<Coordinate[]>([]);
   const onReadyRef = React.useRef(onReady);
   const onErrorRef = React.useRef(onError);
-  onReadyRef.current = onReady;
-  onErrorRef.current = onError;
+  React.useLayoutEffect(() => {
+    onReadyRef.current = onReady;
+    onErrorRef.current = onError;
+  }, [onReady, onError]);
   const requestKey = JSON.stringify({ origin, destination, waypoints, mode, avoidHighways, alternatives });
 
   React.useEffect(() => {

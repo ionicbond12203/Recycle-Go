@@ -1,68 +1,69 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTheme } from "../../contexts/ThemeContext";
 import { supabase } from "../../lib/supabase";
 
+const Bar = ({ label, value, color, total }: { total: number, label: string, value: number, color: string }) => {
+    const { colors } = useTheme();
+    const percentage = total > 0 ? (value / total) * 100 : 0;
+    return (
+        <View style={{ marginBottom: 15 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 5 }}>
+                <Text style={{ color: colors.text, fontWeight: '600' }}>{label}</Text>
+                <Text style={{ color: colors.textSecondary }}>{value} ({percentage.toFixed(1)}%)</Text>
+            </View>
+            <View style={{ height: 10, backgroundColor: colors.border, borderRadius: 5, overflow: 'hidden' }}>
+                <View style={{ height: '100%', width: `${percentage}%`, backgroundColor: color }} />
+            </View>
+        </View>
+    );
+};
+
 export default function AnalyticsView() {
     const router = useRouter();
     const { colors } = useTheme();
-    const [stats, setStats] = useState<any>({ plastic: 0, glass: 0, paper: 0, metal: 0, total: 0, co2: 0, trees: 0, water: 0 });
-
-    const fetchStats = useCallback(async () => {
-        // Mocking some aggregation locally since we might not have a dedicated stats table
-        // Real app would use an RPC call or view
-        const { data } = await supabase.from('scanned_items').select('material, co2_saved');
-
-        const counts = { plastic: 0, glass: 0, paper: 0, metal: 0, total: 0, co2: 0 };
-        data?.forEach(item => {
-            const mat = item.material?.toLowerCase() || 'other';
-            if (mat.includes('plastic')) counts.plastic++;
-            else if (mat.includes('glass')) counts.glass++;
-            else if (mat.includes('paper')) counts.paper++;
-            else if (mat.includes('metal') || mat.includes('aluminum')) counts.metal++;
-
-            counts.total++;
-            counts.co2 += (item.co2_saved || 0);
-        });
-
-
-        // Impact Formulas:
-        // 1 Mature Tree absorbs ~21kg CO2 per year
-        const trees = counts.co2 / 21;
-
-        // Water Savings (approx): 
-        // Plastic: ~5.7L per kg
-        // Paper: ~26L per kg
-        // Glass: ~1.2L per kg (cleaning)
-        // Metal: ~14L per kg
-        // Averaging to a rough estimate based on material count (assuming 0.5kg avg weight per item)
-        const estWeight = counts.total * 0.5;
-        const water = estWeight * 10; // Simplified average
-
-        setStats({ ...counts, trees, water });
-    }, []);
+    const [stats, setStats] = useState({ plastic: 0, glass: 0, paper: 0, metal: 0, total: 0, co2: 0, trees: 0, water: 0 });
 
     useEffect(() => {
-        fetchStats();
-    }, [fetchStats]);
+        let active = true;
+        const fetchStats = async () => {
+            // Mocking some aggregation locally since we might not have a dedicated stats table
+            // Real app would use an RPC call or view
+            const { data } = await supabase.from('scanned_items').select('material, co2_saved');
 
-    const Bar = ({ label, value, color }: { label: string, value: number, color: string }) => {
-        const percentage = stats.total > 0 ? (value / stats.total) * 100 : 0;
-        return (
-            <View style={{ marginBottom: 15 }}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 5 }}>
-                    <Text style={{ color: colors.text, fontWeight: '600' }}>{label}</Text>
-                    <Text style={{ color: colors.textSecondary }}>{value} ({percentage.toFixed(1)}%)</Text>
-                </View>
-                <View style={{ height: 10, backgroundColor: colors.border, borderRadius: 5, overflow: 'hidden' }}>
-                    <View style={{ height: '100%', width: `${percentage}%`, backgroundColor: color }} />
-                </View>
-            </View>
-        );
-    };
+            const counts = { plastic: 0, glass: 0, paper: 0, metal: 0, total: 0, co2: 0 };
+            data?.forEach(item => {
+                const mat = item.material?.toLowerCase() || 'other';
+                if (mat.includes('plastic')) counts.plastic++;
+                else if (mat.includes('glass')) counts.glass++;
+                else if (mat.includes('paper')) counts.paper++;
+                else if (mat.includes('metal') || mat.includes('aluminum')) counts.metal++;
+
+                counts.total++;
+                counts.co2 += (item.co2_saved || 0);
+            });
+
+            // Impact Formulas:
+            // 1 Mature Tree absorbs ~21kg CO2 per year
+            const trees = counts.co2 / 21;
+
+            // Water Savings (approx):
+            // Plastic: ~5.7L per kg
+            // Paper: ~26L per kg
+            // Glass: ~1.2L per kg (cleaning)
+            // Metal: ~14L per kg
+            // Averaging to a rough estimate based on material count (assuming 0.5kg avg weight per item)
+            const estWeight = counts.total * 0.5;
+            const water = estWeight * 10; // Simplified average
+
+            if (active) setStats({ ...counts, trees, water });
+        };
+        void fetchStats();
+        return () => { active = false; };
+    }, []);
 
     return (
         <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
@@ -76,10 +77,10 @@ export default function AnalyticsView() {
             <ScrollView contentContainerStyle={{ padding: 20 }}>
                 <View style={[styles.card, { backgroundColor: colors.card }]}>
                     <Text style={[styles.cardTitle, { color: colors.text }]}>Material Breakdown</Text>
-                    <Bar label="Plastic" value={stats.plastic} color="#4FC3F7" />
-                    <Bar label="Glass" value={stats.glass} color="#81C784" />
-                    <Bar label="Paper" value={stats.paper} color="#FFB74D" />
-                    <Bar label="Metal" value={stats.metal} color="#BA68C8" />
+                    <Bar total={stats.total} label="Plastic" value={stats.plastic} color="#4FC3F7" />
+                    <Bar total={stats.total} label="Glass" value={stats.glass} color="#81C784" />
+                    <Bar total={stats.total} label="Paper" value={stats.paper} color="#FFB74D" />
+                    <Bar total={stats.total} label="Metal" value={stats.metal} color="#BA68C8" />
                 </View>
 
                 <View style={[styles.card, { backgroundColor: colors.card, marginTop: 20 }]}>

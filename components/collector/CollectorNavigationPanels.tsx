@@ -162,7 +162,12 @@ export function InternalDrivingOverlay({
   const copy = useCollectorText();
   useKeepAwake();
   const [footerHeight, setFooterHeight] = React.useState(100);
-  const eta = routeInfo && new Date(Date.now() + 60000 * routeInfo.duration)
+  const [now, setNow] = React.useState(Date.now);
+  React.useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  const eta = routeInfo && new Date(now + 60000 * routeInfo.duration)
     .toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const distance = routeInfo && (routeInfo.distance < 1
     ? Math.round(routeInfo.distance * 1000) + ' m' : routeInfo.distance.toFixed(1) + ' km');

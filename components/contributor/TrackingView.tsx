@@ -54,30 +54,25 @@ export default function TrackingView({
     // most once per minute and only after meaningful movement. A five-minute
     // maximum refresh keeps ETA reasonably current on slower trips.
     React.useEffect(() => {
-        if (!collectorLocation) {
-            setRouteOrigin(null);
-            lastRouteRefreshAtRef.current = 0;
-            return;
-        }
+        const frame = requestAnimationFrame(() => {
+            if (!collectorLocation) {
+                setRouteOrigin(null);
+                lastRouteRefreshAtRef.current = 0;
+                return;
+            }
 
-        if (!routeOrigin) {
-            setRouteOrigin(collectorLocation);
-            lastRouteRefreshAtRef.current = Date.now();
-            return;
-        }
-
-        const now = Date.now();
-        const elapsed = now - lastRouteRefreshAtRef.current;
-        const movedMeters = getHaversineDistance(
-            routeOrigin.latitude,
-            routeOrigin.longitude,
-            collectorLocation.latitude,
-            collectorLocation.longitude
-        );
-        if (shouldRefreshRoute(elapsed, movedMeters)) {
+            const now = Date.now();
+            if (routeOrigin) {
+                const movedMeters = getHaversineDistance(
+                    routeOrigin.latitude, routeOrigin.longitude,
+                    collectorLocation.latitude, collectorLocation.longitude
+                );
+                if (!shouldRefreshRoute(now - lastRouteRefreshAtRef.current, movedMeters)) return;
+            }
             setRouteOrigin(collectorLocation);
             lastRouteRefreshAtRef.current = now;
-        }
+        });
+        return () => cancelAnimationFrame(frame);
     }, [collectorLocation, routeOrigin]);
 
     // Auto-focus on user location when first loaded (before collector tracking)
@@ -111,7 +106,7 @@ export default function TrackingView({
 
     const renderMapContent = () => (
         <>
-            {routeOrigin && userLocation && (
+            {collectorLocation && routeOrigin && userLocation && (
                 <GuardedDirectionsPolyline
                     origin={routeOrigin}
                     destination={userLocation}

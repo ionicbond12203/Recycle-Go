@@ -715,15 +715,15 @@ export default function OnboardingScreen() {
     completeOnboarding();
   }, [completeOnboarding]);
 
-  const onViewRef = useRef<NonNullable<FlatListProps<Slide>["onViewableItemsChanged"]>>(({ viewableItems }) => {
+  const onViewableItemsChanged = useCallback<NonNullable<FlatListProps<Slide>["onViewableItemsChanged"]>>(({ viewableItems }) => {
     const next = viewableItems[0]?.index;
     if (next == null || next === lastIndexRef.current) return;
     lastIndexRef.current = next;
     setCurrentIndex(next);
     tap(() => Haptics.selectionAsync());
-  });
+  }, []);
 
-  const viewConfigRef = useRef({ viewAreaCoveragePercentThreshold: 50 });
+  const viewConfig = useMemo(() => ({ viewAreaCoveragePercentThreshold: 50 }), []);
 
   const getItemLayout = useCallback(
     (_: ArrayLike<Slide> | null | undefined, index: number) => ({
@@ -785,8 +785,8 @@ export default function OnboardingScreen() {
             reduceMotion={reduceMotion}
           />
         )}
-        onViewableItemsChanged={onViewRef.current}
-        viewabilityConfig={viewConfigRef.current}
+        onViewableItemsChanged={onViewableItemsChanged}
+        viewabilityConfig={viewConfig}
       />
 
       <View
@@ -826,10 +826,10 @@ export default function OnboardingScreen() {
           <Pressable
             onPress={handleNext}
             onPressIn={() => {
-              pressScale.value = withTiming(0.97, PRESS_IN);
+              pressScale.set(withTiming(0.97, PRESS_IN));
             }}
             onPressOut={() => {
-              pressScale.value = withTiming(1, PRESS_OUT);
+              pressScale.set(withTiming(1, PRESS_OUT));
             }}
             accessibilityRole="button"
             accessibilityLabel={isLast ? t("actions.start") : t("actions.next")}
